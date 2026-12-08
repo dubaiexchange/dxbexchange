@@ -62,6 +62,7 @@ function App() {
     if (kyc.error) setFormMessage(kyc.error.message);
     setKycRecord(kyc.data || null); setBeneficiaries(bene.data || []); setFundRequests(funds.data || []);
     setIsAdmin(Boolean(admin.data));
+    if (admin.data) setPage('admin');
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
   };
   const loadAdminData = async () => {
