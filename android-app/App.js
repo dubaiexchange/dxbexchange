@@ -54,6 +54,7 @@ export default function App() {
   const [rates,setRates] = useState([]);
   const [selectedCountry,setSelectedCountry] = useState('India');
   const [selectedBeneficiary,setSelectedBeneficiary] = useState('');
+  const [selectedTransfer,setSelectedTransfer] = useState(null);
   const [sendAmount,setSendAmount] = useState('200');
   const [fundAmount,setFundAmount] = useState('');
   const [fundMethod,setFundMethod] = useState('bank_transfer');
@@ -203,7 +204,7 @@ export default function App() {
         <Heading eyebrow="YOUR ACCOUNT" title={'Hello, '+(profile?.full_name?.split(' ')[0] || 'there')} subtitle="Here is your account at a glance."/>
         <View style={styles.statRow}><Card style={styles.statCard}><Text style={styles.statLabel}>KYC STATUS</Text><Text style={styles.statValue}>{(kyc?.status || 'Not submitted').replace('_',' ')}</Text></Card><Card style={styles.statCard}><Text style={styles.statLabel}>BENEFICIARIES</Text><Text style={styles.statValue}>{beneficiaries.length}</Text></Card></View>
         <Heading eyebrow="RECENT ACTIVITY" title="Latest transfers"/>
-        {transfers.slice(0,3).length ? transfers.slice(0,3).map(t=><TransferRow key={t.id} item={t}/>) : <Empty text="Your transfer history will appear here."/>}
+        {transfers.slice(0,3).length ? transfers.slice(0,3).map(t=><TransferRow key={t.id} item={t} onPress={()=>setSelectedTransfer(t)}/>) : <Empty text="Your transfer history will appear here."/>}
         <Button title="View all activity" secondary onPress={()=>setTab('Activity')}/>
       </>}
       {tab==='Send' && <>
@@ -228,7 +229,7 @@ export default function App() {
       </>}
       {tab==='Activity' && <>
         <Heading eyebrow="TRANSFER HISTORY" title="Your activity" subtitle="Follow your remittance requests and their current status."/>
-        {transfers.length ? transfers.map(t=><TransferRow key={t.id} item={t}/>) : <Empty text="You have not created any transfers yet."/>}
+        {transfers.length ? transfers.map(t=><TransferRow key={t.id} item={t} onPress={()=>setSelectedTransfer(t)}/>) : <Empty text="You have not created any transfers yet."/>}
       </>}
       {tab==='Profile' && <>
         <Heading eyebrow="PERSONAL DETAILS" title="Your profile" subtitle={session.user.email}/>
@@ -254,6 +255,32 @@ export default function App() {
       {loading ? <View style={{padding:12,alignItems:'center'}}><ActivityIndicator color={GOLD}/></View> : null}
       <Text style={styles.footerNote}>Dubai Exchange · Secure customer application</Text>
     </ScrollView>
+    <Modal visible={!!selectedTransfer} transparent animationType="slide" onRequestClose={()=>setSelectedTransfer(null)}>
+      <View style={styles.detailBackdrop}><View style={styles.detailSheet}>
+        <View style={styles.detailHeader}><View><Text style={styles.eyebrow}>TRANSFER DETAILS</Text><Text style={styles.detailTitle}>{selectedTransfer?.reference}</Text></View><Pressable onPress={()=>setSelectedTransfer(null)} style={styles.detailClose}><Text style={{fontSize:20,fontWeight:'900'}}>×</Text></Pressable></View>
+        {selectedTransfer&&<ScrollView showsVerticalScrollIndicator={false}>
+          <View style={styles.detailStatus}><Text style={styles.detailLabel}>CURRENT STATUS</Text><StatusPill status={selectedTransfer.status}/></View>
+          <DetailLine label="Date submitted" value={selectedTransfer.created_at?new Date(selectedTransfer.created_at).toLocaleString():'—'}/>
+          <DetailLine label="You sent" value={'AED '+Number(selectedTransfer.send_amount||0).toFixed(2)}/>
+          <DetailLine label="Recipient receives" value={Number(selectedTransfer.receive_amount||0).toLocaleString()+' '+(selectedTransfer.receive_currency||'')}/>
+          <DetailLine label="Exchange rate" value={'1 AED = '+Number(selectedTransfer.exchange_rate||0).toLocaleString()+' '+(selectedTransfer.receive_currency||'')}/>
+          <DetailLine label="Transfer fee" value={'AED '+Number(selectedTransfer.fee||0).toFixed(2)}/>
+          <DetailLine label="Total debit" value={'AED '+Number(selectedTransfer.total_debit??selectedTransfer.send_amount??0).toFixed(2)}/>
+          <Text style={styles.detailSection}>BENEFICIARY DETAILS</Text>
+          <DetailLine label="Name" value={beneficiaries.find(b=>b.id===selectedTransfer.beneficiary_id)?.full_name||'—'}/>
+          <DetailLine label="Country" value={beneficiaries.find(b=>b.id===selectedTransfer.beneficiary_id)?.country||'—'}/>
+          <DetailLine label="Bank / wallet" value={beneficiaries.find(b=>b.id===selectedTransfer.beneficiary_id)?.bank_name||'—'}/>
+          <DetailLine label="Account / wallet ID" value={beneficiaries.find(b=>b.id===selectedTransfer.beneficiary_id)?.account_or_wallet||'—'}/>
+          <Text style={styles.detailSection}>PAYOUT & TRACKING</Text>
+          <DetailLine label="Payout reference / UTR" value={selectedTransfer.payout_reference||selectedTransfer.utr_number||'Not recorded yet'}/>
+          <DetailLine label="Payment method" value={selectedTransfer.payment_method||'—'}/>
+          <DetailLine label="Last updated" value={selectedTransfer.updated_at?new Date(selectedTransfer.updated_at).toLocaleString():'—'}/>
+          <DetailLine label="Admin notes" value={selectedTransfer.admin_notes||selectedTransfer.review_notes||'No update provided'}/>
+          <Text style={styles.detailHint}>Status and payout reference are refreshed when operations records a decision or settlement.</Text>
+          <Button title="Close details" secondary onPress={()=>setSelectedTransfer(null)}/>
+        </ScrollView>}
+      </View></View>
+    </Modal>
     <View style={styles.tabBar}>{tabs.map(t=><Pressable key={t} onPress={()=>setTab(t)} style={styles.tabItem}><Text style={[styles.tabIcon,tab===t && {color:GOLD}]}>{({Home:'⌂',Send:'↗',Wallet:'▣',Activity:'◷',Profile:'◉'})[t]}</Text><Text style={[styles.tabLabel,tab===t && {color:GOLD}]}>{t}</Text></Pressable>)}</View>
   </SafeAreaView>;
 }
@@ -262,12 +289,14 @@ function StatusPill({status}) {
   const color = ['approved','paid','accepted','credit','completed'].includes(status) ? '#247A55' : ['rejected','cancelled'].includes(status) ? '#B54C43' : '#9B742B';
   return <View style={[styles.statusPill,{backgroundColor:color+'18'}]}><Text style={{color,fontWeight:'800',fontSize:11,textTransform:'capitalize'}}>{String(status||'pending').replaceAll('_',' ')}</Text></View>;
 }
-function TransferRow({item}) {
-  return <View style={styles.transferCard}><View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference}</Text><StatusPill status={item.status}/></View><Text style={styles.rowSub}>{item.receive_currency} · {new Date(item.created_at).toLocaleDateString()}</Text><View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.send_amount).toFixed(2)}</Text><Text style={styles.transferReceive}>→ {Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text></View></View>;
+function TransferRow({item,onPress}) {
+  return <Pressable onPress={onPress} style={styles.transferCard}><View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference}</Text><StatusPill status={item.status}/></View><Text style={styles.rowSub}>{item.receive_currency} · {new Date(item.created_at).toLocaleDateString()} · Tap to view details</Text><View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.send_amount).toFixed(2)}</Text><Text style={styles.transferReceive}>→ {Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text></View></Pressable>;
 }
+function DetailLine({label,value}) { return <View style={styles.detailLine}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{String(value??'—')}</Text></View>; }
 function Empty({text}) { return <View style={styles.empty}><Text style={styles.emptyText}>{text}</Text></View>; }
 
 const styles = StyleSheet.create({
+  detailBackdrop:{flex:1,backgroundColor:'#0009',justifyContent:'flex-end'},detailSheet:{maxHeight:'92%',backgroundColor:'#fff',borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},detailHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:16},detailTitle:{fontSize:19,fontWeight:'900',color:NAVY},detailClose:{width:36,height:36,borderRadius:18,backgroundColor:'#F1F2EF',alignItems:'center',justifyContent:'center'},detailStatus:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',padding:13,backgroundColor:'#F7F4EC',borderRadius:12,marginBottom:12},detailSection:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#A07B3C',marginTop:18,marginBottom:7},detailLine:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#ECEEEA'},detailLabel:{fontSize:10,color:MUTED,fontWeight:'800',marginBottom:4},detailValue:{fontSize:13,color:NAVY,fontWeight:'800'},detailHint:{fontSize:11,color:MUTED,lineHeight:17,marginTop:14,marginBottom:4},
   safe:{flex:1,backgroundColor:NAVY},authWrap:{flex:1,justifyContent:'center',padding:22,backgroundColor:NAVY},
   brandMark:{width:56,height:56,borderRadius:18,backgroundColor:'#1D2B27',borderWidth:1,borderColor:GOLD,alignItems:'center',justifyContent:'center',alignSelf:'center'},
   brandText:{color:GOLD,fontSize:22,fontWeight:'900'},brandTitle:{textAlign:'center',color:'#fff',fontSize:22,fontWeight:'900',letterSpacing:1,marginTop:14},
