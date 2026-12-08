@@ -114,7 +114,7 @@ function App() {
           <div className="swap-line"><span/><span className="swap-icon"><ArrowDownUp size={16}/></span><span/></div>
           <label className="field-label">RECIPIENT GETS</label>
           <div className="money-input recipient"><span className="flag">{selected.flag}</span><select value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Recipient currency">{currencies.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}</select><strong>{converted}</strong></div>
-          <div className="rate-note"><span>{ratesLoading ? "Loading live rates…" : ratesError ? "Rate unavailable" : "Indicative API rate"}</span><strong>{Number.isFinite(selectedRate) ? `1 AED = ${selectedRate.toLocaleString("en-US", { maximumSignificantDigits: 7 })} ${currency}` : "—"}</strong></div>
+          <div className="rate-note"><span>{ratesLoading ? "Loading rates…" : ratesError ? "Rate unavailable" : "Indicative API rate"}</span><strong>{Number.isFinite(selectedRate) ? `1 AED = ${selectedRate.toLocaleString("en-US", { maximumSignificantDigits: 7 })} ${currency}` : "—"}</strong></div>
           <div className="fee-row"><span>Transfer fee</span><strong>To be confirmed</strong></div>
           <button className="gold-btn full" onClick={() => setModal('send')}>Send money <ArrowRight size={17}/></button>
           <p className="disclaimer">Illustrative rates only. Final rate, fees and delivery time are confirmed before any transfer.</p>
