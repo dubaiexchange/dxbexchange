@@ -33,16 +33,132 @@ function App() {
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [authMessage, setAuthMessage] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [page, setPage] = useState('home');
+  const [kycRecord, setKycRecord] = useState(null);
+  const [beneficiaries, setBeneficiaries] = useState([]);
+  const [fundRequests, setFundRequests] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [formMessage, setFormMessage] = useState('');
+  const [kycForm, setKycForm] = useState({ full_name:'', date_of_birth:'', nationality:'', residential_address:'', id_type:'emirates_id', id_number:'' });
+  const [kycFile, setKycFile] = useState(null);
+  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' });
+  const [fundForm, setFundForm] = useState({ amount:'', funding_method:'bank_transfer', reference_note:'' });
+  const [fundProof, setFundProof] = useState(null);
+  const loadCustomerData = async (user) => {
+    if (!supabase || !user) return;
+    const [kyc, bene, funds] = await Promise.all([
+      supabase.from('kyc_submissions').select('*').eq('user_id', user.id).maybeSingle(),
+      supabase.from('beneficiaries').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
+      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false })
+    ]);
+    if (kyc.error) setFormMessage(kyc.error.message);
+    setKycRecord(kyc.data || null);
+    setBeneficiaries(bene.data || []);
+    setFundRequests(funds.data || []);
+    if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
+  };
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) {
+        setCurrentUser(data.session.user);
+        setPage('account');
+        loadCustomerData(data.session.user);
+      }
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setCurrentUser(session.user);
+        setPage('account');
+        setModal('');
+        loadCustomerData(session.user);
+      } else {
+        setCurrentUser(null);
+        setPage('home');
+      }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
   const handleAuth = async () => {
     if (!supabase) { setAuthMessage('Supabase is not configured. Please try again later.'); return; }
-    if (modal === 'register') {
-      const { data, error } = await supabase.auth.signUp({ email: loginEmail, password: loginPassword });
-      setAuthMessage(error ? error.message : (data?.session ? 'Account created successfully.' : 'Account created. Check your email to confirm your address before signing in.'));
-      return;
-    }
-    const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: loginPassword });
-    setAuthMessage(error ? error.message : 'Signed in successfully.');
+    setBusy(true);
+    try {
+      if (modal === 'register') {
+        const { data, error } = await supabase.auth.signUp({ email: loginEmail, password: loginPassword });
+        if (error) throw error;
+        if (data.session?.user) {
+          setCurrentUser(data.session.user);
+          setPage('account');
+          setModal('');
+          await loadCustomerData(data.session.user);
+        } else {
+          setAuthMessage('Account created. Check your email to confirm your address, then log in.');
+        }
+      } else {
+        const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: loginPassword });
+        if (error) throw error;
+        setCurrentUser(data.user);
+        setPage('account');
+        setModal('');
+        await loadCustomerData(data.user);
+      }
+    } catch (error) {
+      setAuthMessage(error.message || 'Unable to authenticate. Please try again.');
+    } finally { setBusy(false); }
   };
+  const submitKyc = async (e) => {
+    e.preventDefault();
+    if (!currentUser || !kycFile) { setFormMessage('Please select a clear ID document.'); return; }
+    setBusy(true); setFormMessage('');
+    try {
+      const ext = kycFile.name.split('.').pop().toLowerCase();
+      const path = currentUser.id + '/' + Date.now() + '.' + ext;
+      const upload = await supabase.storage.from('customer-kyc').upload(path, kycFile, { upsert:false });
+      if (upload.error) throw upload.error;
+      const { data, error } = await supabase.from('kyc_submissions').insert({
+        user_id:currentUser.id, ...kycForm, document_path:path, status:'pending'
+      }).select().single();
+      if (error) throw error;
+      setKycRecord(data);
+      setFormMessage('KYC submitted successfully. Your documents are pending review.');
+    } catch (error) { setFormMessage(error.message || 'KYC submission failed.'); }
+    finally { setBusy(false); }
+  };
+  const submitBeneficiary = async (e) => {
+    e.preventDefault();
+    if (!currentUser || kycRecord?.status !== 'approved') return;
+    setBusy(true); setFormMessage('');
+    const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm });
+    if (error) setFormMessage(error.message);
+    else { setFormMessage('Beneficiary added. You can now request to add funds.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' }); await loadCustomerData(currentUser); }
+    setBusy(false);
+  };
+  const submitFundRequest = async (e) => {
+    e.preventDefault();
+    if (!currentUser || kycRecord?.status !== 'approved' || beneficiaries.length === 0) return;
+    setBusy(true); setFormMessage('');
+    try {
+      let proofPath = null;
+      if (fundProof) {
+        const ext = fundProof.name.split('.').pop().toLowerCase();
+        proofPath = currentUser.id + '/' + Date.now() + '.' + ext;
+        const upload = await supabase.storage.from('funding-proofs').upload(proofPath, fundProof, { upsert:false });
+        if (upload.error) throw upload.error;
+      }
+      const { error } = await supabase.from('fund_requests').insert({
+        user_id:currentUser.id, amount:Number(fundForm.amount), currency:'AED',
+        funding_method:fundForm.funding_method, reference_note:fundForm.reference_note || null, proof_path:proofPath
+      });
+      if (error) throw error;
+      setFormMessage('Add-funds request submitted for review. Funds are not credited until verified.');
+      setFundForm({ amount:'', funding_method:'bank_transfer', reference_note:'' }); setFundProof(null);
+      await loadCustomerData(currentUser);
+    } catch (error) { setFormMessage(error.message || 'Unable to submit add-funds request.'); }
+    finally { setBusy(false); }
+  };
+  const signOut = async () => { if (supabase) await supabase.auth.signOut(); setPage('home'); setCurrentUser(null); };
+
   useEffect(() => {
     let cancelled = false;
     const loadRates = async () => {
@@ -87,6 +203,19 @@ function App() {
   const nav = ['Home', 'Exchange Rates', 'Track Transfer'];
   const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') setModal('send'); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const submitTrack = (e) => { e.preventDefault(); setTracked(Boolean(tracking.trim())); };
+  if (page === 'account' && currentUser) return <div className="app-shell customer-shell">
+    <header className="header customer-header"><a className="brand" href="#" onClick={(e)=>{e.preventDefault();setPage('home');}}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>CUSTOMER PORTAL</small></span></a><div className="customer-user"><span>{currentUser.email}</span><button className="outline-btn" onClick={signOut}>Sign out</button></div></header>
+    <main className="customer-main"><div className="customer-welcome"><div className="eyebrow">CUSTOMER ACCOUNT</div><h1>Your account</h1><p>Complete each step to prepare your first transfer.</p></div>
+      <div className="journey-status"><div className="journey-step done"><b>1</b><span>Account</span></div><div className={kycRecord?.status === 'approved' ? 'journey-step done' : 'journey-step current'}><b>2</b><span>KYC verification</span></div><div className={beneficiaries.length ? 'journey-step done' : 'journey-step'}><b>3</b><span>Beneficiary</span></div><div className={fundRequests.length ? 'journey-step done' : 'journey-step'}><b>4</b><span>Add funds</span></div></div>
+      {formMessage && <div className="portal-message" role="status">{formMessage}</div>}
+      <section className="portal-card"><div className="portal-card-heading"><div><div className="eyebrow">STEP 1 · IDENTITY CHECK</div><h2>KYC verification</h2></div><span className={'status-pill '+(kycRecord?.status || 'not_submitted')}>{(kycRecord?.status || 'not submitted').replace('_',' ')}</span></div>
+      {!kycRecord ? <form className="portal-form" onSubmit={submitKyc}><p>Submit your identity details and a clear image or PDF of your Emirates ID or passport. Your account must be approved before you can add a beneficiary.</p><div className="portal-grid"><label>Full legal name<input required value={kycForm.full_name} onChange={e=>setKycForm({...kycForm,full_name:e.target.value})}/></label><label>Date of birth<input required type="date" value={kycForm.date_of_birth} onChange={e=>setKycForm({...kycForm,date_of_birth:e.target.value})}/></label><label>Nationality<input required value={kycForm.nationality} onChange={e=>setKycForm({...kycForm,nationality:e.target.value})}/></label><label>Identification type<select value={kycForm.id_type} onChange={e=>setKycForm({...kycForm,id_type:e.target.value})}><option value="emirates_id">Emirates ID</option><option value="passport">Passport</option></select></label><label>ID / passport number<input required value={kycForm.id_number} onChange={e=>setKycForm({...kycForm,id_number:e.target.value})}/></label><label className="wide-field">Residential address<input required value={kycForm.residential_address} onChange={e=>setKycForm({...kycForm,residential_address:e.target.value})}/></label><label className="wide-field">Upload ID document (JPG, PNG or PDF)<input required type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={e=>setKycFile(e.target.files?.[0] || null)}/></label></div><button className="gold-btn" disabled={busy}>{busy?'Submitting…':'Submit KYC for review'} <ArrowRight size={16}/></button></form> : <div className="portal-status-copy"><p>{kycRecord.status === 'approved' ? 'Your identity has been approved. You can now add beneficiaries.' : kycRecord.status === 'rejected' ? 'Your KYC was not approved. Please contact support for the next steps.' : 'Your documents have been received. Beneficiary creation will unlock after manual approval.'}</p>{kycRecord.review_notes && <p><b>Reviewer note:</b> {kycRecord.review_notes}</p>}</div>}</section>
+      <section className="portal-card"><div className="portal-card-heading"><div><div className="eyebrow">STEP 2 · RECIPIENT DETAILS</div><h2>Add a beneficiary</h2></div><span className={'status-pill '+(kycRecord?.status==='approved'?'approved':'locked')}>{kycRecord?.status==='approved'?'unlocked':'locked'}</span></div>
+      {kycRecord?.status === 'approved' ? <><form className="portal-form" onSubmit={submitBeneficiary}><div className="portal-grid"><label>Beneficiary full name<input required value={beneficiaryForm.full_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,full_name:e.target.value})}/></label><label>Country<select value={beneficiaryForm.country} onChange={e=>setBeneficiaryForm({...beneficiaryForm,country:e.target.value})}><option>India</option><option>Pakistan</option><option>Philippines</option><option>Bangladesh</option><option>Nepal</option><option>Sri Lanka</option><option>Other</option></select></label><label>Payout method<select value={beneficiaryForm.payout_method} onChange={e=>setBeneficiaryForm({...beneficiaryForm,payout_method:e.target.value})}><option value="bank_transfer">Bank transfer</option><option value="wallet">Mobile wallet</option><option value="cash_pickup">Cash pickup</option></select></label><label>Account / wallet number<input required value={beneficiaryForm.account_or_wallet} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_or_wallet:e.target.value})}/></label><label className="wide-field">Bank name (if applicable)<input value={beneficiaryForm.bank_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,bank_name:e.target.value})}/></label></div><button className="gold-btn" disabled={busy}>Add beneficiary <ArrowRight size={16}/></button></form>{beneficiaries.length>0 && <div className="saved-list"><h3>Your beneficiaries</h3>{beneficiaries.map(b=><div className="saved-row" key={b.id}><span><b>{b.full_name}</b><small>{b.country} · {b.payout_method}</small></span><span>{b.bank_name || b.account_or_wallet}</span></div>)}</div>}</> : <p className="locked-copy">Complete KYC and wait for approval to unlock beneficiary creation.</p>}</section>
+      <section className="portal-card"><div className="portal-card-heading"><div><div className="eyebrow">STEP 3 · WALLET FUNDING</div><h2>Add funds</h2></div><span className={'status-pill '+(kycRecord?.status==='approved'&&beneficiaries.length?'approved':'locked')}>{kycRecord?.status==='approved'&&beneficiaries.length?'unlocked':'locked'}</span></div>
+      {kycRecord?.status === 'approved' && beneficiaries.length>0 ? <><form className="portal-form" onSubmit={submitFundRequest}><p>Submit a deposit request. Your request remains pending until your payment is checked by the operations team.</p><div className="portal-grid"><label>Amount (AED)<input required type="number" min="1" step="0.01" value={fundForm.amount} onChange={e=>setFundForm({...fundForm,amount:e.target.value})}/></label><label>Funding method<select value={fundForm.funding_method} onChange={e=>setFundForm({...fundForm,funding_method:e.target.value})}><option value="bank_transfer">Bank transfer</option><option value="cash_deposit">Cash deposit</option><option value="other">Other</option></select></label><label className="wide-field">Payment reference<input value={fundForm.reference_note} onChange={e=>setFundForm({...fundForm,reference_note:e.target.value})}/></label><label className="wide-field">Payment proof (optional)<input type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={e=>setFundProof(e.target.files?.[0] || null)}/></label></div><button className="gold-btn" disabled={busy}>Submit add-funds request <ArrowRight size={16}/></button></form>{fundRequests.length>0 && <div className="saved-list"><h3>Funding requests</h3>{fundRequests.map(f=><div className="saved-row" key={f.id}><span><b>AED {Number(f.amount).toFixed(2)}</b><small>{f.funding_method} · {new Date(f.created_at).toLocaleDateString()}</small></span><span className={'status-pill '+f.status}>{f.status.replace('_',' ')}</span></div>)}</div>}</> : <p className="locked-copy">Add a beneficiary after KYC approval to unlock add-funds requests.</p>}</section>
+      <p className="portal-footnote">Security notice: only upload your own valid identity document. Add-funds requests are not automatic wallet credits or completed transfers. Never upload card PINs, passwords or one-time codes.</p>
+    </main></div>;
   return <div className="app-shell">
     <div className="topline"><span><span className="live-dot"/> A smarter way to move money</span><span className="top-right"><ShieldCheck size={14}/> Secure transfers · Personal support</span></div>
     <header className="header">
