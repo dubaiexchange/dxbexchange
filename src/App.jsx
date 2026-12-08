@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from './lib/supabase';
 import AdminPortal from './AdminPortal.jsx';
 import DemoHub from './DemoHub.jsx';
+import { beneficiaryDirectory, supportedBeneficiaryCountries } from './lib/beneficiaryDirectory';
 import { ArrowDownUp, ArrowRight, ArrowUpRight, Check, ChevronDown, Clock3, Globe2, Menu, ShieldCheck, Smartphone, Sparkles, Wallet, X, Search, Copy, CircleHelp, Send, TrendingUp, LockKeyhole } from 'lucide-react';
 
 const initialCurrencies = [
@@ -159,7 +160,7 @@ function App() {
     setBusy(true); setFormMessage('');
     const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm });
     if (error) setFormMessage(error.message);
-    else { setFormMessage('Beneficiary added. You can now request to add funds.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' }); await loadCustomerData(currentUser); }
+    else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' }); await loadCustomerData(currentUser); }
     setBusy(false);
   };
   const submitFundRequest = async (e) => {
@@ -277,6 +278,22 @@ function App() {
           {kycRecord.review_notes && <p><b>Reviewer note:</b> {kycRecord.review_notes}</p>}
         </div>}
       </section>
+      {kycRecord?.status === 'approved' && <section className="portal-card">
+        <div className="portal-card-heading"><div><div className="eyebrow">RECIPIENT DETAILS</div><h2>Add a beneficiary</h2></div></div>
+        <form className="portal-form" onSubmit={submitBeneficiary}>
+          <p>Choose the recipient country first. The bank and wallet lists, currency and account format update automatically for that destination.</p>
+          <div className="portal-grid">
+            <label>Beneficiary full name<input required value={beneficiaryForm.full_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,full_name:e.target.value})} placeholder="Name exactly as on bank account"/></label>
+            <label>Recipient country<select required value={beneficiaryForm.country} onChange={e=>setBeneficiaryForm({...beneficiaryForm,country:e.target.value,bank_name:'',account_or_wallet:''})}>{supportedBeneficiaryCountries.map(country=><option key={country} value={country}>{country}</option>)}</select></label>
+            <label>Receiving method<select value={beneficiaryForm.payout_method} onChange={e=>setBeneficiaryForm({...beneficiaryForm,payout_method:e.target.value,bank_name:'',account_or_wallet:''})}><option value="bank_transfer">Bank account</option><option value="wallet">Mobile wallet</option></select></label>
+            <label>{beneficiaryForm.payout_method==='wallet'?'Wallet provider':'Bank name'}<select required value={beneficiaryForm.bank_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,bank_name:e.target.value})}><option value="">Select {beneficiaryForm.payout_method==='wallet'?'wallet':'bank'}</option>{(beneficiaryForm.payout_method==='wallet'?beneficiaryDirectory[beneficiaryForm.country].wallets:beneficiaryDirectory[beneficiaryForm.country].banks).map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+            <label className="wide-field">{beneficiaryForm.payout_method==='wallet'?'Wallet mobile number / ID':'Account number and routing details'}<input required value={beneficiaryForm.account_or_wallet} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_or_wallet:e.target.value})} placeholder={beneficiaryForm.payout_method==='wallet'?'Enter registered mobile number or wallet ID':'Enter account number plus required routing code'}/></label>
+          </div>
+          <div className="portal-note"><b>{beneficiaryForm.country} · {beneficiaryDirectory[beneficiaryForm.country].currency}</b><br/>{beneficiaryDirectory[beneficiaryForm.country].format}<br/><small>Wallet and bank availability depends on the active payout corridor and partner coverage. Confirm the details with the recipient before saving.</small></div>
+          <button className="gold-btn" disabled={busy}>{busy?'Saving…':'Save beneficiary'} <ArrowRight size={16}/></button>
+        </form>
+        {beneficiaries.length>0&&<div className="portal-status-copy"><h3>Saved beneficiaries</h3>{beneficiaries.map(b=><p key={b.id}><b>{b.full_name}</b> · {b.country} · {b.bank_name} · {b.payout_method==='wallet'?'Wallet':'Bank'} · {b.account_or_wallet}</p>)}</div>}
+      </section>}
       <p className="portal-footnote">KYC is not required to browse public exchange rates and destination information. Only upload your own valid identity document. Never upload card PINs, passwords or one-time codes.</p>
     </main></div>;
   return <div className="app-shell">
