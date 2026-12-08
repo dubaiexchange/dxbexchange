@@ -31,3 +31,8 @@ body,.customer-shell{background:#080d16}
 .portal-card{box-shadow:0 14px 38px #0003}
 .portal-grid input,.portal-grid select{background:#091321;border-color:#43516a}
 @media(max-width:650px){.hero{min-height:auto;padding-top:55px;padding-bottom:55px}.hero:before{background-position:58% center}.hero:after{background:linear-gradient(0deg,#080d16 0%,rgba(8,13,22,.18) 100%)}}
+
+.portal-note{margin:14px 0 18px;padding:13px 15px;border:1px solid #43516a;border-radius:12px;background:#091321;color:#dce5f1;line-height:1.65;font-size:13px}
+.portal-note b{color:#e0bd75}
+.portal-note small{display:inline-block;margin-top:6px;color:#aebbd0}
+.portal-status-copy h3{margin:18px 0 8px;color:#e0bd75}
