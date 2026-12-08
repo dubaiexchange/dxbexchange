@@ -37,7 +37,7 @@ function App() {
   };
   const selected = currencies.find(c => c.code === currency) || currencies[0];
   const converted = useMemo(() => (Math.max(0, Number(amount) || 0) * selected.rate).toLocaleString('en-US', { maximumFractionDigits: 2 }), [amount, selected]);
-  const nav = ['Home', 'Exchange Rates', 'Send Money', 'Track Transfer'];
+  const nav = ['Home', 'Exchange Rates', 'Track Transfer'];
   const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') setModal('send'); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const submitTrack = (e) => { e.preventDefault(); setTracked(Boolean(tracking.trim())); };
   return <div className="app-shell">
@@ -45,7 +45,7 @@ function App() {
     <header className="header">
       <a className="brand" href="#" onClick={() => go('Home')}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>MOVE MONEY WITH CONFIDENCE</small></span></a>
       <nav className={mobileMenu ? 'nav open' : 'nav'}>{nav.map(n => <button key={n} className={active === n ? 'nav-link active' : 'nav-link'} onClick={() => go(n)}>{n}</button>)}</nav>
-      <div className="header-actions"><button className="login-btn" onClick={() => {setAuthMessage('');setModal('login');}}>Log in</button><button className="login-btn" onClick={() => {setAuthMessage('');setModal('register');}}>Register</button><button className="gold-btn header-cta" onClick={() => setModal('send')}>Start a transfer <ArrowUpRight size={16}/></button></div>
+      <div className="header-actions"><button className="login-btn" onClick={() => {setAuthMessage('');setModal('login');}}>Log in</button><button className="login-btn" onClick={() => {setAuthMessage('');setModal('register');}}>Register</button></div>
       <button className="menu-btn" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle menu">{mobileMenu ? <X/> : <Menu/>}</button>
     </header>
 
@@ -56,7 +56,7 @@ function App() {
           <div className="eyebrow"><Sparkles size={14}/> YOUR WORLD. YOUR MONEY. SIMPLIFIED.</div>
           <h1>Borderless money.<br/><em>Boundless</em> possibilities.</h1>
           <p className="hero-sub">A simpler way to exchange currencies and send money across borders. Built around clarity, care and confidence.</p>
-          <div className="hero-buttons"><button className="gold-btn large" onClick={() => setModal('send')}>Send money <ArrowRight size={17}/></button><button className="outline-btn large" onClick={() => go('Exchange Rates')}>Explore exchange rates</button></div>
+          <div className="hero-buttons"><button className="outline-btn large" onClick={() => go('Exchange Rates')}>Explore exchange rates</button></div>
           <div className="trust-row"><div className="avatars"><span>AS</span><span>MK</span><span>RJ</span></div><div><strong>Here for every journey</strong><small>Thoughtful support, every step of the way</small></div></div>
         </div>
         <div className="calculator-card">
@@ -69,7 +69,7 @@ function App() {
           <div className="money-input recipient"><span className="flag">{selected.flag}</span><select value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Recipient currency">{currencies.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}</select><strong>{converted}</strong></div>
           <div className="rate-note"><span>Indicative rate</span><strong>1 AED = {selected.rate} {currency}</strong></div>
           <div className="fee-row"><span>Transfer fee</span><strong>To be confirmed</strong></div>
-          <button className="gold-btn full" onClick={() => setModal('send')}>Continue <ArrowRight size={17}/></button>
+          <button className="gold-btn full" onClick={() => setModal('send')}>Send money <ArrowRight size={17}/></button>
           <p className="disclaimer">Illustrative rates only. Final rate, fees and delivery time are confirmed before any transfer.</p>
         </div>
         <div className="hero-stamp"><Globe2 size={18}/><span>MADE FOR<br/><b>THE WORLD</b></span></div>
