@@ -6,7 +6,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "dxbexchange",
-    "icon": "./assets/icon.png",
     "splash": {
       "backgroundColor": "#101a18",
       "resizeMode": "contain"
@@ -20,8 +19,7 @@
     },
     "plugins": [
       "expo-secure-store",
-      "expo-document-picker",
-      "expo-image-picker"
+      "expo-document-picker"
     ],
     "extra": {
       "eas": {
