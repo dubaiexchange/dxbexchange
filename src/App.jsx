@@ -45,18 +45,43 @@ function App() {
   const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' });
   const [fundForm, setFundForm] = useState({ amount:'', funding_method:'bank_transfer', reference_note:'' });
   const [fundProof, setFundProof] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminKyc, setAdminKyc] = useState([]);
+  const [adminFunds, setAdminFunds] = useState([]);
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [installAvailable, setInstallAvailable] = useState(false);
   const loadCustomerData = async (user) => {
     if (!supabase || !user) return;
-    const [kyc, bene, funds] = await Promise.all([
+    const [kyc, bene, funds, admin] = await Promise.all([
       supabase.from('kyc_submissions').select('*').eq('user_id', user.id).maybeSingle(),
       supabase.from('beneficiaries').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
-      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false })
+      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
+      supabase.from('admin_users').select('user_id').eq('user_id', user.id).maybeSingle()
     ]);
     if (kyc.error) setFormMessage(kyc.error.message);
-    setKycRecord(kyc.data || null);
-    setBeneficiaries(bene.data || []);
-    setFundRequests(funds.data || []);
+    setKycRecord(kyc.data || null); setBeneficiaries(bene.data || []); setFundRequests(funds.data || []);
+    setIsAdmin(Boolean(admin.data));
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
+  };
+  const loadAdminData = async () => {
+    if (!supabase || !isAdmin) return;
+    const [kyc, funds] = await Promise.all([
+      supabase.from('kyc_submissions').select('*').order('submitted_at', { ascending:false }),
+      supabase.from('fund_requests').select('*').order('created_at', { ascending:false })
+    ]);
+    if (kyc.error || funds.error) setFormMessage(kyc.error?.message || funds.error?.message);
+    setAdminKyc(kyc.data || []); setAdminFunds(funds.data || []);
+  };
+  const reviewKyc = async (record, status) => {
+    const note = window.prompt(status === 'approved' ? 'Optional approval note:' : 'Reason for rejection:');
+    if (status === 'rejected' && note === null) return;
+    const { error } = await supabase.from('kyc_submissions').update({status, review_notes:note || null, reviewed_at:new Date().toISOString()}).eq('id', record.id);
+    if (error) setFormMessage(error.message); else { setFormMessage('KYC status updated.'); await loadAdminData(); }
+  };
+  const reviewFunding = async (record, status) => {
+    const note = window.prompt('Optional review note:'); if (note === null) return;
+    const { error } = await supabase.from('fund_requests').update({status}).eq('id', record.id);
+    if (error) setFormMessage(error.message); else { setFormMessage('Funding request status updated.'); await loadAdminData(); }
   };
   useEffect(() => {
     if (!supabase) return;
