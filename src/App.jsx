@@ -25,8 +25,13 @@ function App() {
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [authMessage, setAuthMessage] = useState('');
-  const handleLogin = async () => {
-    if (!supabase) { setAuthMessage('Supabase is not configured yet. Add the Vercel environment variables to enable sign-in.'); return; }
+  const handleAuth = async () => {
+    if (!supabase) { setAuthMessage('Supabase is not configured. Please try again later.'); return; }
+    if (modal === 'register') {
+      const { data, error } = await supabase.auth.signUp({ email: loginEmail, password: loginPassword });
+      setAuthMessage(error ? error.message : (data?.session ? 'Account created successfully.' : 'Account created. Check your email to confirm your address before signing in.'));
+      return;
+    }
     const { error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: loginPassword });
     setAuthMessage(error ? error.message : 'Signed in successfully.');
   };
@@ -40,7 +45,7 @@ function App() {
     <header className="header">
       <a className="brand" href="#" onClick={() => go('Home')}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>MOVE MONEY WITH CONFIDENCE</small></span></a>
       <nav className={mobileMenu ? 'nav open' : 'nav'}>{nav.map(n => <button key={n} className={active === n ? 'nav-link active' : 'nav-link'} onClick={() => go(n)}>{n}</button>)}</nav>
-      <div className="header-actions"><button className="login-btn" onClick={() => setModal('login')}>Log in</button><button className="gold-btn header-cta" onClick={() => setModal('send')}>Start a transfer <ArrowUpRight size={16}/></button></div>
+      <div className="header-actions"><button className="login-btn" onClick={() => {setAuthMessage('');setModal('login');}}>Log in</button><button className="login-btn" onClick={() => {setAuthMessage('');setModal('register');}}>Register</button><button className="gold-btn header-cta" onClick={() => setModal('send')}>Start a transfer <ArrowUpRight size={16}/></button></div>
       <button className="menu-btn" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Toggle menu">{mobileMenu ? <X/> : <Menu/>}</button>
     </header>
 
