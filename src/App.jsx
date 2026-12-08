@@ -185,6 +185,19 @@ function App() {
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); setPage('home'); setCurrentUser(null); };
 
   useEffect(() => {
+    const handler = (event) => { event.preventDefault(); setInstallPrompt(event); setInstallAvailable(true); };
+    const installed = () => { setInstallPrompt(null); setInstallAvailable(false); };
+    window.addEventListener('beforeinstallprompt', handler);
+    window.addEventListener('appinstalled', installed);
+    return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); };
+  }, []);
+  const installApp = async () => {
+    if (!installPrompt) { setModal('install'); return; }
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null); setInstallAvailable(false);
+  };
+  useEffect(() => {
     let cancelled = false;
     const loadRates = async () => {
       try {
@@ -229,7 +242,7 @@ function App() {
   const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') setModal('send'); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const submitTrack = (e) => { e.preventDefault(); setTracked(Boolean(tracking.trim())); };
   if (page === 'account' && currentUser) return <div className="app-shell customer-shell">
-    <header className="header customer-header"><a className="brand" href="#" onClick={(e)=>{e.preventDefault();setPage('home');}}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>CUSTOMER PORTAL</small></span></a><div className="customer-user"><span>{currentUser.email}</span><button className="outline-btn" onClick={signOut}>Sign out</button></div></header>
+    <header className="header customer-header"><a className="brand" href="#" onClick={(e)=>{e.preventDefault();setPage('home');}}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>CUSTOMER PORTAL</small></span></a><div className="customer-user"><span>{currentUser.email}</span>{isAdmin && <button className="outline-btn" onClick={()=>{setPage("admin");loadAdminData();}}>Admin dashboard</button>}<button className="outline-btn" onClick={installApp}>{installAvailable ? "Install app" : "Install"}</button><button className="outline-btn" onClick={signOut}>Sign out</button></div></header>
     <main className="customer-main"><div className="customer-welcome"><div className="eyebrow">CUSTOMER ACCOUNT</div><h1>Your account</h1><p>Complete each step to prepare your first transfer.</p></div>
       <div className="journey-status"><div className="journey-step done"><b>1</b><span>Account</span></div><div className={kycRecord?.status === 'approved' ? 'journey-step done' : 'journey-step current'}><b>2</b><span>KYC verification</span></div><div className={beneficiaries.length ? 'journey-step done' : 'journey-step'}><b>3</b><span>Beneficiary</span></div><div className={fundRequests.length ? 'journey-step done' : 'journey-step'}><b>4</b><span>Add funds</span></div></div>
       {formMessage && <div className="portal-message" role="status">{formMessage}</div>}
