@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, KeyboardAvoidingView, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { supabase } from './src/lib/supabase';
@@ -250,6 +250,7 @@ export default function App() {
           <Button title="Save beneficiary" onPress={addBeneficiary}/>
         </> : <Text style={styles.body}>Beneficiary management unlocks after KYC approval.</Text>}
         {beneficiaries.map(b=><View key={b.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{b.full_name}</Text><Text style={styles.rowSub}>{b.country} · {b.bank_name || b.account_or_wallet}</Text></View></View>)}</Card>
+        <Card><Text style={styles.cardTitle}>Contact support</Text><Text style={styles.body}>Need help with deposits, transfers or your account? Chat with the Dubai Exchange Team on WhatsApp.</Text><Button title="WhatsApp Dubai Exchange Team" onPress={()=>Linking.openURL('https://wa.me/971541797541?text='+encodeURIComponent('Hello Dubai Exchange Team, I need assistance.'))}/><Text style={styles.rowSub}>WhatsApp: +971 54 179 7541</Text></Card>
         <Card><Text style={styles.cardTitle}>Account security</Text><Text style={styles.body}>Signed in as {session.user.email}</Text><Button title="Log out" secondary onPress={logout}/></Card>
       </>}
       {loading ? <View style={{padding:12,alignItems:'center'}}><ActivityIndicator color={GOLD}/></View> : null}
