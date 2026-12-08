@@ -1,0 +1,114 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import {supabase} from './lib/supabase';
+import {RefreshCw,Search,LogOut,ArrowLeft,CheckCircle2,AlertTriangle,ClipboardList,Wallet,Users,ShieldCheck,FileText,Copy} from 'lucide-react';
+import './admin.css';
+
+const money=v=>'AED '+Number(v||0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const date=v=>v?new Date(v).toLocaleString():'—';
+const statusLabel=s=>(s||'pending').replaceAll('_',' ');
+export default function AdminPortal({user,onBack,onSignOut}){
+ const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[profiles,setProfiles]=useState({}),[beneficiaries,setBeneficiaries]=useState({}),[wallets,setWallets]=useState({}),[reviews,setReviews]=useState({}),[payouts,setPayouts]=useState({});
+ const [review,setReview]=useState({identity_verified:false,beneficiary_details_verified:false,source_of_funds_verified:false,transfer_purpose_verified:false,sanctions_result:'not_checked',pep_result:'not_checked',adverse_media_result:'not_checked',risk_rating:'unassessed',decision:'pending',review_notes:''});
+ const [payout,setPayout]=useState({payout_channel:'bank_transfer',payout_reference:'',evidence_note:''});
+ const [kyc,setKyc]=useState({});
+ const load=async()=>{
+  if(!supabase)return;
+  setBusy(true);setMessage('');
+  const t=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false});
+  if(t.error){setMessage(t.error.message);setBusy(false);return;}
+  const list=t.data||[];setRows(list);
+  const ids=[...new Set(list.map(x=>x.user_id))];
+  const beneIds=[...new Set(list.map(x=>x.beneficiary_id).filter(Boolean))];
+  const [p,b,w,c,m,k]=await Promise.all([
+   ids.length?supabase.from('profiles').select('*').in('id',ids):Promise.resolve({data:[]}),
+   beneIds.length?supabase.from('beneficiaries').select('*').in('id',beneIds):Promise.resolve({data:[]}),
+   ids.length?supabase.from('wallet_accounts').select('*').in('user_id',ids):Promise.resolve({data:[]}),
+   list.length?supabase.from('compliance_reviews').select('*').in('transfer_id',list.map(x=>x.id)):Promise.resolve({data:[]}),
+   list.length?supabase.from('manual_payout_records').select('*').in('transfer_id',list.map(x=>x.id)):Promise.resolve({data:[]}),
+   ids.length?supabase.from('kyc_submissions').select('*').in('user_id',ids):Promise.resolve({data:[]})
+  ]);
+  setProfiles(Object.fromEntries((p.data||[]).map(x=>[x.id,x])));
+  setBeneficiaries(Object.fromEntries((b.data||[]).map(x=>[x.id,x])));
+  setWallets(Object.fromEntries((w.data||[]).map(x=>[x.user_id,x])));
+  setReviews(Object.fromEntries((c.data||[]).map(x=>[x.transfer_id,x])));
+  setPayouts(Object.fromEntries((m.data||[]).map(x=>[x.transfer_id,x])));
+  setKyc(Object.fromEntries((k.data||[]).map(x=>[x.user_id,x])));
+  setBusy(false);
+ };
+ useEffect(()=>{load();},[]);
+ const choose=row=>{
+  setSelected(row);
+  const r=reviews[row.id];
+  setReview(r?{identity_verified:r.identity_verified,beneficiary_details_verified:r.beneficiary_details_verified,source_of_funds_verified:r.source_of_funds_verified,transfer_purpose_verified:r.transfer_purpose_verified,sanctions_result:r.sanctions_result,pep_result:r.pep_result,adverse_media_result:r.adverse_media_result,risk_rating:r.risk_rating,decision:r.decision,review_notes:r.review_notes}:{identity_verified:false,beneficiary_details_verified:false,source_of_funds_verified:false,transfer_purpose_verified:false,sanctions_result:'not_checked',pep_result:'not_checked',adverse_media_result:'not_checked',risk_rating:'unassessed',decision:'pending',review_notes:''});
+  setPayout({payout_channel:'bank_transfer',payout_reference:'',evidence_note:''});setMessage('');
+ };
+ const screened=review.sanctions_result==='clear'&&review.pep_result==='clear'&&review.adverse_media_result==='clear';
+ const checks=review.identity_verified&&review.beneficiary_details_verified&&review.source_of_funds_verified&&review.transfer_purpose_verified;
+ const canClear=screened&&checks&&['low','medium'].includes(review.risk_rating)&&review.review_notes.trim().length>=10;
+ const currentReview=selected?reviews[selected.id]:null;
+ const isCleared=currentReview?.decision==='cleared';
+ const saveReview=async(decision)=>{
+  if(!selected)return;
+  if(decision==='cleared'&&!canClear){setMessage('Cannot clear: complete all four verification checks, record all three screening results as Clear, assign Low or Medium risk, and enter at least 10 characters of notes.');return;}
+  if(decision==='rejected'&&review.review_notes.trim().length<10){setMessage('Enter at least 10 characters explaining the rejection.');return;}
+  setBusy(true);
+  const payload={transfer_id:selected.id,customer_user_id:selected.user_id,...review,decision,screened_by:user.id,screened_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+  const {error}=await supabase.from('compliance_reviews').upsert(payload,{onConflict:'transfer_id'});
+  if(error){setMessage(error.message);setBusy(false);return;}
+  if(decision==='rejected'){
+   const r=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:selected.id,p_status:'rejected',p_admin_notes:'Rejected after verification review. '+review.review_notes});
+   if(r.error){setMessage('Review saved, but transfer rejection failed: '+r.error.message);setBusy(false);await load();return;}
+  }else if(selected.status==='pending'||selected.status==='under_review'){
+   const r=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:selected.id,p_status:'under_review',p_admin_notes:'Verification cleared. '+review.review_notes});
+   if(r.error){setMessage('Review saved, but status update failed: '+r.error.message);setBusy(false);await load();return;}
+  }
+  setMessage(decision==='cleared'?'Verification cleared. Transfer may now proceed to manual payout.':'Transfer rejected and wallet hold release requested.');
+  await load();setBusy(false);
+ };
+ const startPayout=async()=>{
+  if(!selected||!isCleared){setMessage('A saved cleared review is required before payout processing.');return;}
+  if(!window.confirm('Confirm that the manual payout is now being processed?'))return;
+  setBusy(true);
+  const {error}=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:selected.id,p_status:'processing',p_admin_notes:'Manual beneficiary payout processing started.'});
+  setMessage(error?error.message:'Transfer moved to manual payout processing.');await load();setBusy(false);
+ };
+ const confirmPaid=async()=>{
+  if(!selected||!isCleared||selected.status!=='processing'){setMessage('Only a compliance-cleared transfer in processing can be confirmed as paid.');return;}
+  if(payout.payout_reference.trim().length<4||payout.evidence_note.trim().length<10){setMessage('Enter a payout reference (at least 4 characters) and delivery evidence (at least 10 characters).');return;}
+  if(!window.confirm('Confirm the beneficiary has actually received the funds and the proof is accurate?'))return;
+  setBusy(true);
+  const {error}=await supabase.rpc('admin_confirm_manual_payout',{p_transfer_id:selected.id,p_payout_channel:payout.payout_channel,p_payout_reference:payout.payout_reference.trim(),p_evidence_note:payout.evidence_note.trim()});
+  setMessage(error?error.message:'Payout recorded and transfer marked paid.');await load();setBusy(false);
+ };
+ const visible=useMemo(()=>rows.filter(r=>{
+  const q=search.toLowerCase(),p=profiles[r.user_id]||{},b=beneficiaries[r.beneficiary_id]||{};
+  const matches=!q||[r.reference,p.full_name,p.phone,p.email,b.full_name,r.receive_currency].some(x=>String(x||'').toLowerCase().includes(q));
+  return matches&&(filter==='all'||(filter==='open'&&!['paid','rejected','cancelled','refunded'].includes(r.status))||r.status===filter);
+ }),[rows,search,filter,profiles,beneficiaries]);
+ const counts={open:rows.filter(r=>!['paid','rejected','cancelled','refunded'].includes(r.status)).length,processing:rows.filter(r=>r.status==='processing').length,paid:rows.filter(r=>r.status==='paid').length,rejected:rows.filter(r=>r.status==='rejected').length};
+ return <div className="dx-admin">
+  <aside className="dx-side"><div className="dx-logo"><span>DX</span><b>DUBAI EXCHANGE<small>OPERATIONS PORTAL</small></b></div><div className="dx-side-caption">WORKSPACE</div><div className="dx-side-item active"><ClipboardList/> Transfers</div><div className="dx-side-foot"><ShieldCheck/> Restricted administrator access</div></aside>
+  <main className="dx-main"><header className="dx-top"><div><div className="dx-crumb">ADMINISTRATION / TRANSFERS</div><h1>Transfer operations</h1></div><div className="dx-top-actions"><span>{user.email}</span><button onClick={load}><RefreshCw size={16}/> Refresh</button><button onClick={onBack}><ArrowLeft size={16}/> Portal</button><button onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></header>
+  <section className="dx-stats"><div><small>Open transfers</small><b>{counts.open}</b></div><div><small>Manual payout processing</small><b>{counts.processing}</b></div><div><small>Paid</small><b>{counts.paid}</b></div><div><small>Rejected</small><b>{counts.rejected}</b></div></section>
+  {message&&<div className="dx-message" role="status">{message}</div>}
+  <section className="dx-layout"><div className="dx-queue"><div className="dx-queue-head"><div><h2>Transfer queue</h2><p>Search by reference, customer or beneficiary.</p></div><span>{visible.length} records</span></div><div className="dx-filters"><div className="dx-search"><Search size={16}/><input placeholder="Search transfers…" value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="open">Open transfers</option><option value="pending">Pending</option><option value="under_review">Under review</option><option value="processing">Processing</option><option value="paid">Paid</option><option value="rejected">Rejected</option></select></div>
+  {visible.map(r=>{const p=profiles[r.user_id]||{},b=beneficiaries[r.beneficiary_id]||{};return <button key={r.id} className={'dx-row '+(selected?.id===r.id?'selected':'')} onClick={()=>choose(r)}><div><b>{r.reference}</b><small>{p.full_name||p.email||r.user_id}</small><small>Beneficiary: {b.full_name||'Details unavailable'}</small></div><div className="dx-row-right"><b>{money(r.total_debit??(Number(r.send_amount)+Number(r.fee)))}</b><span className={'dx-status '+r.status}>{statusLabel(r.status)}</span></div></button>})}
+  {!visible.length&&<div className="dx-empty">No transfers match this filter.</div>}</div>
+  <div className="dx-detail">{!selected?<div className="dx-empty dx-empty-large"><ClipboardList size={34}/><h3>Select a transfer</h3><p>Customer, beneficiary, compliance and payout details will appear here.</p></div>:<><div className="dx-detail-head"><div><div className="dx-crumb">TRANSFER REFERENCE</div><h2>{selected.reference}</h2></div><span className={'dx-status '+selected.status}>{statusLabel(selected.status)}</span></div>
+  <div className="dx-amount"><small>CUSTOMER SENDS</small><b>{money(selected.send_amount)}</b><span>Recipient gets {Number(selected.receive_amount).toLocaleString()} {selected.receive_currency}</span></div>
+  <div className="dx-info-grid"><div><small>Customer</small><b>{profiles[selected.user_id]?.full_name||'—'}</b><span>{profiles[selected.user_id]?.phone||profiles[selected.user_id]?.email||selected.user_id}</span></div><div><small>Beneficiary</small><b>{beneficiaries[selected.beneficiary_id]?.full_name||'—'}</b><span>{beneficiaries[selected.beneficiary_id]?.country||''}</span></div><div><small>Bank / method</small><b>{beneficiaries[selected.beneficiary_id]?.bank_name||'—'}</b><span>{beneficiaries[selected.beneficiary_id]?.payout_method||''}</span></div><div><small>Account / wallet</small><b>{beneficiaries[selected.beneficiary_id]?.account_or_wallet||'—'}</b><button className="dx-copy" onClick={()=>navigator.clipboard?.writeText(beneficiaries[selected.beneficiary_id]?.account_or_wallet||'')}><Copy size={13}/> Copy</button></div><div><small>Exchange rate</small><b>1 AED = {selected.exchange_rate} {selected.receive_currency}</b></div><div><small>Fee / VAT</small><b>{money(selected.fee)}</b><span>VAT {money(selected.vat_amount)}</span></div><div><small>Total debit</small><b>{money(selected.total_debit)}</b></div><div><small>Wallet available</small><b>{money(wallets[selected.user_id]?.balance)}</b></div><div><small>Submitted</small><b>{date(selected.created_at)}</b></div><div><small>KYC</small><b>{kyc[selected.user_id]?.status||'Not found'}</b></div></div>
+  <div className="dx-section"><h3>Stage 2 · Admin detail check</h3><p>Check customer identity, beneficiary name, bank/account details, send amount, recipient amount, fees and wallet hold before proceeding.</p><div className="dx-note">Transfer notes: {selected.notes||'No notes recorded.'}</div></div>
+  <div className="dx-section"><h3>Stage 3 · Verification review</h3><p>Save the findings and decision. A cleared decision requires every verification and screening condition below.</p>
+   {['identity_verified','beneficiary_details_verified','source_of_funds_verified','transfer_purpose_verified'].map((key,i)=><label className="dx-check" key={key}><input type="checkbox" checked={review[key]} onChange={e=>setReview({...review,[key]:e.target.checked})}/>{['Customer identity verified','Beneficiary details verified','Source of funds verified','Transfer purpose verified'][i]}</label>)}
+   <div className="dx-form-grid">{[['sanctions_result','Sanctions screening'],['pep_result','PEP screening'],['adverse_media_result','Adverse media']].map(([key,label])=><label key={key}>{label}<select value={review[key]} onChange={e=>setReview({...review,[key]:e.target.value})}><option value="not_checked">Not checked</option><option value="clear">Clear</option><option value="potential_match">Potential match</option><option value="confirmed_match">Confirmed match</option><option value="unable_to_check">Unable to check</option></select></label>)}<label>Risk rating<select value={review.risk_rating} onChange={e=>setReview({...review,risk_rating:e.target.value})}><option value="unassessed">Unassessed</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+   <label className="dx-full-label">Review notes<textarea rows="3" value={review.review_notes} onChange={e=>setReview({...review,review_notes:e.target.value})} placeholder="Record the actual checks performed and findings (minimum 10 characters)."/></label>
+   <div className="dx-actions"><button disabled={busy} onClick={()=>saveReview('cleared')}><CheckCircle2 size={16}/> Save & clear</button><button className="danger" disabled={busy} onClick={()=>saveReview('rejected')}><AlertTriangle size={16}/> Reject transfer</button></div>
+   {!canClear&&<small className="dx-hint">Clearance unavailable until all checks pass, risk is Low/Medium and notes are complete.</small>}
+  </div>
+  <div className="dx-section"><h3>Stage 4 · Manual payout processing</h3><p>After a saved cleared review, the administrator makes the payout manually outside this portal.</p><button disabled={busy||!isCleared||selected.status==='processing'||selected.status==='paid'||selected.status==='rejected'} onClick={startPayout}>Start manual payout processing</button>{!isCleared&&<small className="dx-hint">Requires saved verification clearance.</small>}</div>
+  <div className="dx-section"><h3>Stage 5 · Verify delivery and record proof</h3><p>Only confirm after independently verifying the beneficiary has received the money.</p><div className="dx-form-grid"><label>Payout channel<select value={payout.payout_channel} onChange={e=>setPayout({...payout,payout_channel:e.target.value})}><option value="bank_transfer">Bank transfer</option><option value="cash_payout">Cash payout</option><option value="wallet_payout">Wallet payout</option><option value="other_manual">Other manual</option></select></label><label>Payout / bank reference<input value={payout.payout_reference} onChange={e=>setPayout({...payout,payout_reference:e.target.value})} placeholder="Enter actual payout reference"/></label></div><label className="dx-full-label">Delivery evidence<textarea rows="3" value={payout.evidence_note} onChange={e=>setPayout({...payout,evidence_note:e.target.value})} placeholder="Record how delivery was verified and proof details (minimum 10 characters)."/></label><button disabled={busy||!isCleared||selected.status!=='processing'||payout.payout_reference.trim().length<4||payout.evidence_note.trim().length<10} onClick={confirmPaid}>Verify delivery & mark paid</button>{payouts[selected.id]&&<div className="dx-note">Payout recorded: {payouts[selected.id].payout_reference} · {payouts[selected.id].payout_channel} · {date(payouts[selected.id].confirmed_at)}</div>}</div>
+  <div className="dx-section"><h3>Stage 6 · Customer confirmation</h3><p>Paid status is visible in the customer's transfer history. A separate email/SMS notification integration is not configured in this build.</p></div>
+  </>}</div></section>
+  <footer className="dx-footer">Dubai Exchange · Restricted administrator workspace · All actions are recorded against the signed-in administrator.</footer>
+  </main></div>
+}

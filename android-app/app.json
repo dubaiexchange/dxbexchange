@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Dubai Exchange",
+    "slug": "dubai-exchange",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "dxbexchange",
+    "splash": {
+      "backgroundColor": "#101a18",
+      "resizeMode": "contain"
+    },
+    "android": {
+      "package": "com.dubaiexchange.mobile",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#101a18"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-document-picker"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    },
+    "updates": {
+      "fallbackToCacheTimeout": 0
+    }
+  }
+}
