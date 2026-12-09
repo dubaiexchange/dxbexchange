@@ -198,6 +198,41 @@ export default function App() {
     if (!result.canceled) setKycDocument(result.assets[0]);
   };
 
+  const authenticate = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!supabase) {
+      Alert.alert('Connection unavailable','The secure account service is not configured. Please contact support.');
+      return;
+    }
+    if (!cleanEmail || !/^\S+@\S+\.\S+$/.test(cleanEmail)) {
+      Alert.alert('Check your email','Enter a valid email address.');
+      return;
+    }
+    if (!password || password.length < 6) {
+      Alert.alert('Check your password','Your password must contain at least 6 characters.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const result = authMode === 'login'
+        ? await supabase.auth.signInWithPassword({ email: cleanEmail, password })
+        : await supabase.auth.signUp({ email: cleanEmail, password });
+      if (result.error) throw result.error;
+      if (authMode === 'register' && !result.data.session) {
+        Alert.alert('Check your email','Your account was created. Confirm your email address, then log in.');
+        setAuthMode('login');
+        setPassword('');
+      } else if (result.data.session) {
+        setSession(result.data.session);
+        setMessage('Signed in securely.');
+      }
+    } catch (error) {
+      Alert.alert(authMode === 'login' ? 'Login failed' : 'Registration failed', error.message || 'Please try again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const logout = async () => { await supabase.auth.signOut(); setTab('Home'); };
 
   if (!session) return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={styles.authWrap}>
