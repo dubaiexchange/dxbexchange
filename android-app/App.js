@@ -8,6 +8,61 @@ import { supabase } from './src/lib/supabase';
 const GOLD = '#D7B56D';
 const NAVY = '#101A18';
 const MUTED = '#77827D';
+const FUNDING_METHODS = [
+  ['botim_pay','BOTIM PAY'],
+  ['enbd_cash','Emirates NBD Bank Cash Deposit'],
+  ['eib_cash','Emirates Islamic Bank Cash Deposit'],
+  ['adib_cash','Abu Dhabi Islamic Bank Cash Deposit'],
+  ['adcb_cash','Abu Dhabi Commercial Bank Cash Deposit'],
+  ['mbank_fab_cash','MBank Cash Deposit via FAB ATM'],
+  ['botim_p2p','BOTIM P2P'],
+  ['tabby_cash_p2p','TABBY CASH P2P'],
+];
+const FUNDING_DETAILS = {
+  botim_pay: {
+    title:'BOTIM PAY',
+    note:'Send using BOTIM Pay. Enter your deposit reference in the payment note when available. BOTIM payments may take a few minutes and up to one hour to reflect.',
+    rows:[['Recipient name','Arshdeep Singh Nirmal Singh'],['BOTIM mobile number','056 510 7701']],
+  },
+  enbd_cash: {
+    title:'Emirates NBD · Cash Deposit',
+    note:'Deposit in AED. Upload the cash deposit receipt before submitting your request.',
+    rows:[['Bank','Emirates NBD PJSC'],['Account number','0999511277701'],['IBAN','AE850260000999511277701'],['Currency','AED'],['SWIFT','EBILAEAD'],['Branch','Al Barsha 2, Dubai']],
+  },
+  eib_cash: {
+    title:'Emirates Islamic · Cash Deposit',
+    note:'Deposit in AED. Upload the cash deposit receipt before submitting your request.',
+    rows:[['Account name','Arshdeep Singh Nirmal Singh'],['Account number','3608527140002'],['IBAN','AE770340003608527140002'],['Currency','AED'],['SWIFT','MEBLAEAD'],['Routing number','703420114']],
+  },
+  adib_cash: {
+    title:'ADIB · Cash Deposit',
+    note:'Deposit in AED. Upload the cash deposit receipt before submitting your request.',
+    rows:[['Bank','Abu Dhabi Islamic Bank'],['Account name','Arshdeep Singh Nirmal Singh'],['Account number','29212520'],['IBAN','AE740500000000029212520'],['Currency','AED'],['SWIFT','ABDIAEADXXX']],
+  },
+  adcb_cash: {
+    title:'ADCB · Cash Deposit',
+    note:'Deposit in AED. Upload the cash deposit receipt before submitting your request.',
+    rows:[['Bank','Abu Dhabi Commercial Bank PJSC'],['Account name','ARSHDEEP SINGH'],['Account number','14423306920001'],['IBAN','AE300030014423306920001'],['Currency','AED'],['SWIFT','ADCBAEAA']],
+  },
+  mbank_fab_cash: {
+    title:'MBank · FAB ATM Cash Deposit',
+    note:'Account details are shown below. The exact FAB ATM recipient-selection steps have not been confirmed yet. Please do not deposit until those steps are confirmed.',
+    rows:[['Account holder','ARSHDEEP SINGH'],['Bank','Al Maryah Community Bank LLC'],['Account number','5651077010000002'],['IBAN','AE270975651077010000002'],['Currency','AED']],
+    warning:true,
+  },
+  botim_p2p: {
+    title:'BOTIM P2P',
+    note:'Separate BOTIM P2P recipient instructions have not been provided yet. Do not send money using the BOTIM PAY number unless the correct P2P details are confirmed.',
+    rows:[],
+    warning:true,
+  },
+  tabby_cash_p2p: {
+    title:'TABBY CASH P2P',
+    note:'Tabby Cash P2P recipient and payment instructions have not been provided yet. Do not send money until the instructions are published.',
+    rows:[],
+    warning:true,
+  },
+};
 const CURRENCIES = [
   { country:'India', code:'INR', flag:'🇮🇳' },
   { country:'Pakistan', code:'PKR', flag:'🇵🇰' },
@@ -71,7 +126,7 @@ export default function App() {
   const [selectedTransfer,setSelectedTransfer] = useState(null);
   const [sendAmount,setSendAmount] = useState('200');
   const [fundAmount,setFundAmount] = useState('');
-  const [fundMethod,setFundMethod] = useState('bank_transfer');
+  const [fundMethod,setFundMethod] = useState('botim_pay');
   const [fundReference,setFundReference] = useState('');
   const [fundReceipt,setFundReceipt] = useState(null);
   const [busyAction,setBusyAction] = useState(false);
@@ -428,7 +483,7 @@ export default function App() {
       {tab==='Wallet' && <>
         <Heading eyebrow="YOUR MONEY" title="Wallet & deposits" subtitle="Review your balance and submit a deposit for manual verification."/>
         <View style={styles.heroCard}><Text style={styles.eyebrow}>WALLET BALANCE</Text><Text style={styles.heroBalance}>AED {Number(wallet?.balance || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.heroCaption}>Available wallet balance</Text></View>
-        <Card><Text style={styles.cardTitle}>Add funds request</Text><Field label="Amount (AED)" value={fundAmount} onChangeText={setFundAmount} keyboardType="decimal-pad"/><Text style={styles.label}>PAYMENT METHOD</Text><View style={styles.countryGrid}>{[['botim_pay','BOTIM PAY'],['enbd_cash','Emirates NBD Bank Cash Deposit'],['eib_cash','Emirates Islamic Bank Cash Deposit'],['adib_cash','ADIB Cash Deposit'],['adcb_cash','ADCB Cash Deposit'],['mbank_fab_cash','MBank Cash Deposit via FAB ATM'],['botim_p2p','BOTIM P2P'],['tabby_cash_p2p','TABBY CASH P2P']].map(([v,l])=><Pressable key={v} onPress={()=>setFundMethod(v)} style={[styles.countryPill,fundMethod===v && styles.countryPillActive]}><Text>{l}</Text></Pressable>)}</View><Field label="Payment reference (optional)" value={fundReference} onChangeText={setFundReference}/>{['enbd_cash','eib_cash','adib_cash','adcb_cash','mbank_fab_cash'].includes(fundMethod) ? <Button title={fundReceipt ? 'Receipt attached: '+fundReceipt.name : 'Attach cash deposit receipt (required)'} secondary onPress={chooseFundReceipt}/> : null}<Button title={busyAction?'Please wait…':'Submit deposit request'} onPress={submitFunds} disabled={busyAction}/><Text style={styles.disclaimer}>Do not send money to an unverified account. Funds are not credited until an administrator checks your payment.</Text></Card>
+        <Card><Text style={styles.cardTitle}>Add money to your wallet</Text><Text style={styles.body}>Choose a payment method to view its recipient details and instructions. Deposits: AED 200–5,000.</Text><Field label="AMOUNT (AED)" value={fundAmount} onChangeText={setFundAmount} keyboardType="decimal-pad"/><Text style={styles.label}>SELECT PAYMENT METHOD</Text><View style={styles.countryGrid}>{FUNDING_METHODS.map(([v,l])=><Pressable key={v} onPress={()=>{setFundMethod(v);setFundReceipt(null);}} style={[styles.countryPill,fundMethod===v && styles.countryPillActive]}><Text style={{color:fundMethod===v?NAVY:'#344238',fontWeight:fundMethod===v?'900':'700'}}>{l}</Text></Pressable>)}</View>{fundMethod && FUNDING_DETAILS[fundMethod] ? <View style={styles.paymentDetails}><Text style={styles.paymentTitle}>{FUNDING_DETAILS[fundMethod].title}</Text>{FUNDING_DETAILS[fundMethod].rows.map(([label,value])=><DetailLine key={label} label={label} value={value}/>)}<Text style={FUNDING_DETAILS[fundMethod].warning?styles.paymentWarning:styles.paymentNote}>{FUNDING_DETAILS[fundMethod].note}</Text></View> : null}<Field label="PAYMENT REFERENCE (OPTIONAL)" value={fundReference} onChangeText={setFundReference}/>{['enbd_cash','eib_cash','adib_cash','adcb_cash','mbank_fab_cash'].includes(fundMethod) ? <Button title={fundReceipt ? 'Receipt attached: '+fundReceipt.name : 'Attach cash deposit receipt (required)'} secondary onPress={chooseFundReceipt}/> : null}<Button title={busyAction?'Please wait…':'Submit deposit request'} onPress={submitFunds} disabled={busyAction}/><Text style={styles.disclaimer}>Funds are not credited until an administrator verifies and approves your deposit request.</Text></Card>
         <Heading eyebrow="DEPOSIT TRACKING" title="Your deposit requests"/>{fundRequests.length ? fundRequests.map(f=><View key={f.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>AED {Number(f.amount).toFixed(2)}</Text><Text style={styles.rowSub}>{f.reference_code} · {new Date(f.created_at).toLocaleDateString()}</Text></View><StatusPill status={f.status}/></View>) : <Empty text="No deposit requests yet."/>}
         <Heading eyebrow="WALLET LEDGER" title="Recent wallet history"/>{walletHistory.length ? walletHistory.map(x=><View key={x.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{x.description || x.transaction_type}</Text><Text style={styles.rowSub}>{x.reference_code || '—'} · {new Date(x.created_at).toLocaleDateString()}</Text></View><Text style={[styles.ledgerAmount,{color:x.transaction_type==='credit'?'#247A55':'#A94D42'}]}>{x.transaction_type==='credit'?'+':'−'} AED {Number(x.amount).toFixed(2)}</Text></View>) : <Empty text="Wallet entries will appear here."/>}
       </>}
@@ -502,8 +557,8 @@ function DetailLine({label,value}) { return <View style={styles.detailLine}><Tex
 function Empty({text}) { return <View style={styles.empty}><Text style={styles.emptyText}>{text}</Text></View>; }
 
 const styles = StyleSheet.create({
-  detailBackdrop:{flex:1,backgroundColor:'#0009',justifyContent:'flex-end'},detailSheet:{maxHeight:'92%',backgroundColor:'#fff',borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},detailHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:16},detailTitle:{fontSize:19,fontWeight:'900',color:NAVY},detailClose:{width:36,height:36,borderRadius:18,backgroundColor:'#F1F2EF',alignItems:'center',justifyContent:'center'},detailStatus:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',padding:13,backgroundColor:'#F7F4EC',borderRadius:12,marginBottom:12},detailSection:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#A07B3C',marginTop:18,marginBottom:7},detailLine:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#ECEEEA'},detailLabel:{fontSize:10,color:MUTED,fontWeight:'800',marginBottom:4},detailValue:{fontSize:13,color:NAVY,fontWeight:'800'},detailHint:{fontSize:11,color:MUTED,lineHeight:17,marginTop:14,marginBottom:4},
-  safe:{flex:1,backgroundColor:NAVY},
+  detailBackdrop:{flex:1,backgroundColor:'#0009',justifyContent:'flex-end'},detailSheet:{maxHeight:'92%',backgroundColor:'#fff',borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},detailHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:16},detailTitle:{fontSize:19,fontWeight:'900',color:NAVY},detailClose:{width:36,height:36,borderRadius:18,backgroundColor:'#F1F2EF',alignItems:'center',justifyContent:'center'},detailStatus:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',padding:13,backgroundColor:'#F7F4EC',borderRadius:12,marginBottom:12},detailSection:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#A07B3C',marginTop:18,marginBottom:7},detailLine:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#ECEEEA'},detailLabel:{fontSize:10,color:MUTED,fontWeight:'800',marginBottom:4},detailValue:{fontSize:13,color:NAVY,fontWeight:'800'},detailHint:{fontSize:11,color:MUTED,lineHeight:17,marginTop:14,marginBottom:4},paymentDetails:{backgroundColor:'#F7F5EF',borderRadius:16,padding:14,marginTop:8,borderWidth:1,borderColor:'#E9E1CF'},paymentTitle:{fontSize:14,fontWeight:'900',color:NAVY,marginBottom:4},paymentNote:{fontSize:11,color:'#58665F',lineHeight:17,marginTop:12},paymentWarning:{fontSize:11,color:'#9B4B32',lineHeight:17,marginTop:12,fontWeight:'800'},
+  safe:{flex:1,backgroundColor:'#0B1426'},
   splashScreen:{flex:1,backgroundColor:NAVY,alignItems:'center',justifyContent:'center'},
   splashCenter:{alignItems:'center',justifyContent:'center'},
   splashLogo:{width:112,height:112,borderRadius:32,backgroundColor:'#1D2B27',borderWidth:2,borderColor:GOLD,alignItems:'center',justifyContent:'center',shadowColor:GOLD,shadowOpacity:.28,shadowRadius:18,shadowOffset:{width:0,height:0},elevation:8},
@@ -514,25 +569,25 @@ const styles = StyleSheet.create({
   brandMark:{width:56,height:56,borderRadius:18,backgroundColor:'#1D2B27',borderWidth:1,borderColor:GOLD,alignItems:'center',justifyContent:'center',alignSelf:'center'},
   brandText:{color:GOLD,fontSize:22,fontWeight:'900'},brandTitle:{textAlign:'center',color:'#fff',fontSize:22,fontWeight:'900',letterSpacing:1,marginTop:14},
   authSub:{textAlign:'center',color:'#AEB8B3',marginTop:8},authFoot:{textAlign:'center',color:'#82908A',fontSize:11,lineHeight:17,marginTop:22},
-  card:{backgroundColor:'#fff',borderRadius:20,padding:18,marginBottom:16},eyebrow:{color:'#A07B3C',fontSize:10,fontWeight:'900',letterSpacing:1.5,marginBottom:8},
+  card:{backgroundColor:'#FFFFFF',borderRadius:22,padding:19,marginBottom:16,borderWidth:1,borderColor:'#E8E4DA',shadowColor:'#101A18',shadowOpacity:.045,shadowRadius:12,shadowOffset:{width:0,height:5},elevation:2},eyebrow:{color:'#A07B3C',fontSize:10,fontWeight:'900',letterSpacing:1.5,marginBottom:8},
   heading:{fontSize:25,fontWeight:'900',color:'#15211D',letterSpacing:-.6},subheading:{fontSize:13,color:MUTED,marginTop:6,lineHeight:19},
   field:{marginTop:13},label:{fontSize:10,fontWeight:'900',color:'#66736D',letterSpacing:1,marginBottom:7},
   input:{backgroundColor:'#F5F6F3',borderWidth:1,borderColor:'#E7EAE5',borderRadius:12,paddingHorizontal:13,paddingVertical:13,color:'#15211D',fontSize:14},
   button:{backgroundColor:NAVY,borderRadius:13,paddingVertical:15,paddingHorizontal:16,alignItems:'center',marginTop:14},
   buttonSecondary:{backgroundColor:'#F4F1E9',borderWidth:1,borderColor:'#E9DFC9'},buttonText:{color:'#fff',fontSize:13,fontWeight:'900'},
   switchText:{color:'#8B682F',fontSize:13,fontWeight:'800',textAlign:'center'},
-  topHeader:{height:72,paddingHorizontal:20,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderBottomWidth:1,borderColor:'#293630'},
+  topHeader:{height:78,paddingHorizontal:20,flexDirection:'row',alignItems:'center',justifyContent:'space-between',backgroundColor:'#0B1426',borderBottomWidth:1,borderColor:'#24324A'},
   headerEyebrow:{color:GOLD,fontSize:9,fontWeight:'900',letterSpacing:2},headerTitle:{color:'#fff',fontSize:20,fontWeight:'900',marginTop:2},
   headerAvatar:{width:38,height:38,borderRadius:13,backgroundColor:'#263630',alignItems:'center',justifyContent:'center'},
-  scroll:{flex:1,backgroundColor:'#F5F6F3'},content:{padding:18,paddingBottom:28},
-  heroCard:{backgroundColor:NAVY,borderRadius:22,padding:21,marginBottom:24},
+  scroll:{flex:1,backgroundColor:'#F2F0EA'},content:{padding:18,paddingBottom:30},
+  heroCard:{backgroundColor:'#101E35',borderRadius:24,padding:23,marginBottom:22,borderWidth:1,borderColor:'#35445B'},
   heroBalance:{fontSize:32,color:'#fff',fontWeight:'900',letterSpacing:-1},heroCaption:{color:'#AEB8B3',fontSize:12,marginTop:4},
   heroActions:{flexDirection:'row',gap:9,marginTop:20},heroAction:{backgroundColor:'#293A33',paddingVertical:11,paddingHorizontal:13,borderRadius:12},
   heroActionText:{color:'#fff',fontSize:12,fontWeight:'800'},statRow:{flexDirection:'row',gap:10,marginBottom:23},
   statCard:{flex:1,marginBottom:0},statLabel:{fontSize:9,color:MUTED,fontWeight:'900',letterSpacing:1},statValue:{fontSize:17,fontWeight:'900',color:NAVY,marginTop:9,textTransform:'capitalize'},
   cardTitle:{fontSize:16,fontWeight:'900',color:NAVY,marginBottom:10},body:{fontSize:13,color:MUTED,lineHeight:20,marginTop:8},
-  countryGrid:{flexDirection:'row',flexWrap:'wrap',gap:8,marginVertical:10},countryPill:{paddingVertical:9,paddingHorizontal:10,borderRadius:20,backgroundColor:'#F1F3EF',borderWidth:1,borderColor:'#E6EAE4'},
-  countryPillActive:{backgroundColor:'#F6EEDC',borderColor:GOLD},beneficiary:{padding:12,borderWidth:1,borderColor:'#E6EAE4',borderRadius:12,marginTop:8},
+  countryGrid:{flexDirection:'row',flexWrap:'wrap',gap:8,marginVertical:10},countryPill:{paddingVertical:10,paddingHorizontal:12,borderRadius:13,backgroundColor:'#F4F5F3',borderWidth:1,borderColor:'#E2E6E1'},
+  countryPillActive:{backgroundColor:'#F8EED8',borderColor:GOLD,borderWidth:1.5},beneficiary:{padding:12,borderWidth:1,borderColor:'#E6EAE4',borderRadius:12,marginTop:8},
   beneficiaryActive:{borderColor:GOLD,backgroundColor:'#FBF7ED'},beneName:{fontWeight:'900',color:NAVY},beneMeta:{fontSize:11,color:MUTED,marginTop:4},
   summary:{backgroundColor:'#F6F7F4',borderRadius:14,padding:14,marginTop:16},summaryLine:{fontSize:12,color:MUTED,marginVertical:5},
   summaryBold:{color:NAVY,fontWeight:'800'},summaryDivider:{height:1,backgroundColor:'#E1E5DF',marginVertical:8},summaryTotal:{fontSize:15,fontWeight:'900',color:NAVY},
@@ -542,7 +597,7 @@ const styles = StyleSheet.create({
   transferCard:{backgroundColor:'#fff',borderRadius:16,padding:15,marginBottom:10},transferTop:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
   transferBottom:{flexDirection:'row',justifyContent:'space-between',marginTop:14,alignItems:'center'},transferSend:{fontWeight:'900',color:NAVY,fontSize:13},transferReceive:{fontWeight:'900',color:'#2E7056',fontSize:12},
   empty:{backgroundColor:'#fff',padding:18,borderRadius:14,marginBottom:12},emptyText:{fontSize:12,color:MUTED},
-  tabBar:{height:68,backgroundColor:NAVY,flexDirection:'row',alignItems:'center',justifyContent:'space-around',paddingBottom:5},
-  tabItem:{alignItems:'center',justifyContent:'center',minWidth:55},tabIcon:{fontSize:20,color:'#819089'},tabLabel:{fontSize:9,color:'#819089',marginTop:3,fontWeight:'700'},
+  tabBar:{height:72,backgroundColor:'#0B1426',flexDirection:'row',alignItems:'center',justifyContent:'space-around',paddingBottom:6,borderTopWidth:1,borderTopColor:'#26344A'},
+  tabItem:{alignItems:'center',justifyContent:'center',flex:1,minWidth:0},tabIcon:{fontSize:20,color:'#819089'},tabLabel:{fontSize:9,color:'#9AA7BA',marginTop:3,fontWeight:'800'},
   footerNote:{textAlign:'center',color:'#929B96',fontSize:10,marginVertical:20},message:{backgroundColor:'#FBEED2',padding:10},messageText:{color:'#7B5C21',fontSize:11},
 });
