@@ -415,7 +415,7 @@ export default function App() {
 
   const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Verify Transfers'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
-    <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View></View>
+    <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View><Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Log out" style={{paddingVertical:10,paddingHorizontal:12,borderWidth:1,borderColor:GOLD,borderRadius:10}}><Text style={{color:GOLD,fontWeight:'800',fontSize:12}}>Log out</Text></Pressable></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);loadData();}} tintColor={GOLD}/>}>
       {tab==='Notifications' && <>
