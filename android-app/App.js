@@ -71,6 +71,8 @@ export default function App() {
   const [fundAmount,setFundAmount] = useState('');
   const [fundMethod,setFundMethod] = useState('bank_transfer');
   const [fundReference,setFundReference] = useState('');
+  const [fundReceipt,setFundReceipt] = useState(null);
+  const [busyAction,setBusyAction] = useState(false);
   const [kycName,setKycName] = useState('');
   const [kycDob,setKycDob] = useState('');
   const [kycNationality,setKycNationality] = useState('');
@@ -185,12 +187,18 @@ export default function App() {
   const submitFunds = async () => {
     const n = Number(fundAmount);
     if (!Number.isFinite(n) || n < 200 || n > 5000) { Alert.alert('Deposit limit','Deposits must be between AED 200 and AED 5,000.'); return; }
-    const {data,error} = await supabase.from('fund_requests').insert({
-      user_id:session.user.id,amount:n,currency:'AED',funding_method:fundMethod,
-      reference_note:fundReference.trim() || null
-    }).select('reference_code').single();
-    if (error) Alert.alert('Request failed',error.message);
-    else { Alert.alert('Request submitted','Reference: '+data.reference_code+'\nYour funds will only be credited after administrator verification.');setFundAmount('');setFundReference('');loadData(); }
+    const requiresProof = ['enbd_cash','eib_cash','adib_cash','adcb_cash','mbank_fab_cash'].includes(fundMethod);
+    if (requiresProof && !fundReceipt) { Alert.alert('Receipt required','Attach your cash deposit receipt before submitting.'); return; }
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const proofPath = requiresProof ? await uploadSelectedFile('funding-proofs',fundReceipt,'deposit-receipt') : null;
+      const {data,error} = await supabase.from('fund_requests').insert({user_id:session.user.id,amount:n,currency:'AED',funding_method:fundMethod,reference_note:fundReference.trim() || null,proof_path:proofPath}).select('reference_code').single();
+      if (error) throw error;
+      Alert.alert('Request submitted','Reference: '+data.reference_code);
+      setFundAmount(''); setFundReference(''); setFundReceipt(null); await loadData();
+    } catch(error) { Alert.alert('Request failed',error.message || 'Please try again.'); }
+    finally { setBusyAction(false); }
   };
 
   const chooseDocument = async () => {
@@ -231,6 +239,71 @@ export default function App() {
     } finally {
       setAuthBusy(false);
     }
+  };
+
+  const uploadSelectedFile = async (bucket, asset, prefix) => {
+    if (!asset || !asset.uri) throw new Error('Select a file first.');
+    const file = new File(asset.uri);
+    const bytes = await file.bytes();
+    const ext = (asset.name || 'upload').split('.').pop().toLowerCase();
+    const path = session.user.id + '/' + prefix + '-' + Date.now() + '.' + ext;
+    const {error} = await supabase.storage.from(bucket).upload(path,bytes,{contentType:asset.mimeType || 'application/octet-stream',upsert:false});
+    if (error) throw error;
+    return path;
+  };
+
+  const uploadKyc = async () => {
+    if (!kycName.trim() || !kycDob.trim() || !kycId.trim() || !kycDocument) { Alert.alert('Complete KYC','Enter your name, date of birth, ID number and attach your ID document.'); return; }
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const documentPath = await uploadSelectedFile('customer-kyc',kycDocument,'identity');
+      const {error} = await supabase.from('kyc_submissions').insert({user_id:session.user.id,full_name:kycName.trim(),date_of_birth:kycDob,nationality:kycNationality.trim() || null,residential_address:kycAddress.trim() || null,id_type:'Emirates ID',id_number:kycId.trim(),document_path:documentPath,mobile_country_code:'+971',status:'pending'});
+      if (error) throw error;
+      Alert.alert('KYC submitted','Your documents are securely submitted for review.');
+      setKycDocument(null); await loadData();
+    } catch(error) { Alert.alert('KYC upload failed',error.message || 'Please try again.'); }
+    finally { setBusyAction(false); }
+  };
+
+  const addBeneficiary = async () => {
+    if (!beneName.trim() || !beneAccount.trim()) { Alert.alert('Missing details','Enter beneficiary name and account or wallet number.'); return; }
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const {error} = await supabase.from('beneficiaries').insert({user_id:session.user.id,full_name:beneName.trim(),country:selectedCountry,payout_method:'bank',account_or_wallet:beneAccount.trim(),bank_name:beneBank.trim() || null});
+      if (error) throw error;
+      setBeneName(''); setBeneAccount(''); setBeneBank(''); await loadData();
+      Alert.alert('Saved','Beneficiary added successfully.');
+    } catch(error) { Alert.alert('Save failed',error.message || 'Please try again.'); }
+    finally { setBusyAction(false); }
+  };
+
+  const amountNum = Number(sendAmount) || 0;
+  const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
+  const rate = rates.find(r=>r.to_currency===currencyCode);
+  const fee = amountNum >= 200 && amountNum < 800 ? 10 : 0;
+  const promoRate = rate && amountNum >= 800 && amountNum <= 5000 && (currencyCode==='INR' || currencyCode==='PKR') ? Number(rate.rate)+1 : Number(rate?.rate || 0);
+  const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
+
+  const submitTransfer = async () => {
+    if (amountNum < 200 || amountNum > 5000) { Alert.alert('Transfer limit','Transfers must be AED 200–5,000.'); return; }
+    if (!selectedBeneficiary) { Alert.alert('Choose beneficiary','Select a saved beneficiary first.'); return; }
+    if (!rate || Number(rate.rate)<=0) { Alert.alert('Rate unavailable','A destination rate is not available yet.'); return; }
+    if (busyAction) return;
+    setBusyAction(true);
+    try {
+      const {data,error} = await supabase.rpc('customer_submit_remittance_transfer',{p_beneficiary_id:selectedBeneficiary,p_send_amount:amountNum,p_receive_amount:receive,p_receive_currency:currencyCode,p_exchange_rate:promoRate});
+      if (error) throw error;
+      Alert.alert('Transfer submitted','Reference: '+(data?.reference || 'Submitted')+'. Wallet funds are reserved for review.');
+      setSelectedBeneficiary(''); setSendAmount('200'); setTab('Activity'); await loadData();
+    } catch(error) { Alert.alert('Transfer failed',error.message || 'Please try again.'); }
+    finally { setBusyAction(false); }
+  };
+
+  const chooseFundReceipt = async () => {
+    const picked = await DocumentPicker.getDocumentAsync({type:['image/*','application/pdf'],copyToCacheDirectory:true});
+    if (!picked.canceled) setFundReceipt(picked.assets[0]);
   };
 
   const logout = async () => { await supabase.auth.signOut(); setTab('Home'); };
