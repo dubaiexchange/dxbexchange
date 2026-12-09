@@ -7,7 +7,10 @@
     "userInterfaceStyle": "light",
     "scheme": "dxbexchange",
     "icon": "./assets/icon.png",
-    "splash": { "backgroundColor": "#101a18", "resizeMode": "contain" },
+    "splash": {
+      "backgroundColor": "#101a18",
+      "resizeMode": "contain"
+    },
     "android": {
       "package": "com.dubaiexchange.mobile",
       "versionCode": 1,
@@ -16,8 +19,17 @@
         "backgroundColor": "#101a18"
       }
     },
-    "plugins": ["expo-secure-store", "expo-document-picker"],
-    "extra": { "eas": { "projectId": "" } },
-    "updates": { "fallbackToCacheTimeout": 0 }
+    "plugins": [
+      "expo-secure-store",
+      "expo-document-picker"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "91938b7c-09e8-4b76-b6df-49820572b89e"
+      }
+    },
+    "updates": {
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
