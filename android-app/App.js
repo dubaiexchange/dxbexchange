@@ -52,12 +52,7 @@ export default function App() {
   const [transfers,setTransfers] = useState([]);
   const [walletHistory,setWalletHistory] = useState([]);
   const [fundRequests,setFundRequests] = useState([]);
-  const [isAdmin,setIsAdmin] = useState(false);
-  const [adminFunds,setAdminFunds] = useState([]);
-  const [adminTransfers,setAdminTransfers] = useState([]);
-  const [payoutRefs,setPayoutRefs] = useState({});
-  const [payoutEvidence,setPayoutEvidence] = useState({});
-  const [payoutChannels,setPayoutChannels] = useState({});
+  
   const [rates,setRates] = useState([]);
   const [tickerRates,setTickerRates] = useState({});
   const [tickerUpdatedAt,setTickerUpdatedAt] = useState(null);
@@ -84,7 +79,7 @@ export default function App() {
     setLoading(true);
     try {
       const uid = session.user.id;
-      const [p,w,k,b,t,wh,f,r,admin] = await Promise.all([
+      const [p,w,k,b,t,wh,f,r] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',uid).maybeSingle(),
         supabase.from('wallet_accounts').select('*').eq('user_id',uid).maybeSingle(),
         supabase.from('kyc_submissions').select('*').eq('user_id',uid).maybeSingle(),
@@ -92,14 +87,13 @@ export default function App() {
         supabase.from('remittance_transfers').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(30),
         supabase.from('wallet_transactions').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(30),
         supabase.from('fund_requests').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(20),
-        supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency'),
-        supabase.from('admin_users').select('user_id').eq('user_id',uid).maybeSingle()
+        supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency')
       ]);
       const error = [p,w,k,b,t,wh,f,r].find(x=>x.error);
       if (error) setMessage(error.error.message);
       setProfile(p.data || null); setWallet(w.data || null); setKyc(k.data || null);
       setBeneficiaries(b.data || []); setTransfers(t.data || []); setWalletHistory(wh.data || []);
-      setFundRequests(f.data || []); setRates(r.data || []); setIsAdmin(Boolean(admin.data));
+      setFundRequests(f.data || []); setRates(r.data || []);
       if (p.data?.full_name) setKycName(p.data.full_name);
     } catch(e) { setMessage(e.message || 'Unable to refresh account data.'); }
     finally { setLoading(false); setRefreshing(false); }
@@ -138,137 +132,6 @@ export default function App() {
     return () => loop.stop();
   },[tickerAnim]);
 
-  const loadAdminFunds = async () => {
-    if (!isAdmin) return;
-    const {data,error} = await supabase.from('fund_requests').select('*').order('created_at',{ascending:false}).limit(100);
-    if (error) { setMessage('Admin deposits: '+error.message); return; }
-    setAdminFunds(data||[]);
-  };
-  useEffect(()=>{ if(isAdmin) { loadAdminFunds(); loadAdminTransfers(); } },[isAdmin]);
-  const loadAdminTransfers = async () => {
-    if (!isAdmin) return;
-    const {data,error}=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false}).limit(100);
-    if(error){setMessage('Admin transfers: '+error.message);return;}
-    setAdminTransfers(data||[]);
-  };
-  const updateAdminTransfer = async (item,status) => {
-    Alert.alert('Update transfer',`Change ${item.reference} to ${status.replaceAll('_',' ')}?`,[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
-      const {error}=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:item.id,p_status:status,p_admin_notes:'Updated from authorised admin mobile mode.'});
-      if(error){Alert.alert('Update failed',error.message);return;} await loadAdminTransfers();
-    }}]);
-  };
-  const confirmAdminPayout = async item => {
-    const reference=(payoutRefs[item.id]||'').trim(); const evidence=(payoutEvidence[item.id]||'').trim();
-    if(reference.length<4||evidence.length<5){Alert.alert('Payout evidence required','Enter the actual bank/payout reference and evidence note after sending funds through your authorised payout channel.');return;}
-    Alert.alert('Confirm beneficiary payout',`Confirm that ${Number(item.receive_amount).toLocaleString()} ${item.receive_currency} was actually delivered to the beneficiary?`,[{text:'Cancel',style:'cancel'},{text:'Confirm paid',onPress:async()=>{
-      const {error}=await supabase.rpc('admin_confirm_manual_payout',{p_transfer_id:item.id,p_payout_channel:payoutChannels[item.id]||'bank_transfer',p_payout_reference:reference,p_evidence_note:evidence});
-      if(error){Alert.alert('Payout confirmation failed',error.message);return;} Alert.alert('Recorded','Manual payout confirmation recorded.'); await loadAdminTransfers();
-    }}]);
-  };
-  const reviewFund = async (request,status) => {
-    if (!isAdmin) return;
-    if (status==='accepted') { Alert.alert('Verify payment','Only approve after independently confirming the customer payment.',[{text:'Cancel',style:'cancel'},{text:'Confirm & credit',onPress:async()=>{ await processFundReview(request,status); }}]); return; }
-    if (status==='rejected') { Alert.alert('Reject deposit','Reject this deposit request?', [{text:'Cancel',style:'cancel'},{text:'Reject',style:'destructive',onPress:async()=>{ await processFundReview(request,status); }}]); return; }
-    await processFundReview(request,status);
-  };
-  const processFundReview = async (request,status) => {
-    setLoading(true);
-    const {data,error}=await supabase.rpc('admin_process_fund_request',{p_request_id:request.id,p_status:status,p_verified_amount:status==='accepted'?Number(request.amount):null,p_admin_notes:status==='accepted'?'Payment verified by administrator.':status==='rejected'?'Deposit rejected by administrator.':'Moved to review.'});
-    setLoading(false);
-    if(error){Alert.alert('Review failed',error.message);return;}
-    Alert.alert('Updated',status==='accepted'?'Deposit approved and wallet credited.':status==='rejected'?'Deposit rejected.':'Deposit moved to review.');
-    await loadAdminFunds(); await loadData();
-  };
-
-  const authenticate = async () => {
-    if (!supabase) { Alert.alert('Setup required','Add your Supabase URL and publishable key to the app environment.'); return; }
-    if (!email.trim() || password.length < 6) { Alert.alert('Check details','Enter a valid email and a password with at least 6 characters.'); return; }
-    setAuthBusy(true);
-    const result = authMode === 'login'
-      ? await supabase.auth.signInWithPassword({email:email.trim(),password})
-      : await supabase.auth.signUp({email:email.trim(),password});
-    setAuthBusy(false);
-    if (result.error) Alert.alert('Account error',result.error.message);
-    else if (authMode === 'register' && !result.data.session) Alert.alert('Verify your email','Your account has been created. Confirm your email, then log in.');
-  };
-
-  const uploadKyc = async () => {
-    if (!kycDocument) { Alert.alert('Document required','Choose your Emirates ID or passport file.'); return; }
-    if (!session?.user?.id) { Alert.alert('Login required','Please log in again before uploading your document.'); return; }
-    setAuthBusy(true);
-    try {
-      const fileName = kycDocument.name || 'identity-document';
-      const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : 'jpg';
-      const mimeType = kycDocument.mimeType || (ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg');
-      if (!['image/jpeg','image/png','application/pdf'].includes(mimeType)) {
-        Alert.alert('Unsupported document','Please upload a JPG, PNG or PDF document.');
-        return;
-      }
-      const localFile = new File(kycDocument.uri);
-      const bytes = await localFile.bytes();
-      if (!bytes || bytes.byteLength === 0) throw new Error('The selected document is empty or cannot be read.');
-      if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('The document must be smaller than 10 MB.');
-      const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      const path = session.user.id + '/' + Date.now() + '.' + ext;
-      const { error: uploadError } = await supabase.storage.from('customer-kyc').upload(path, body, {
-        contentType: mimeType,
-        upsert: false,
-        cacheControl: '3600'
-      });
-      if (uploadError) throw uploadError;
-      const { error } = await supabase.from('kyc_submissions').insert({
-        user_id:session.user.id,full_name:kycName,date_of_birth:kycDob,nationality:kycNationality,
-        residential_address:kycAddress,id_type:'emirates_id',id_number:kycId,document_path:path,status:'pending'
-      });
-      if (error) {
-        await supabase.storage.from('customer-kyc').remove([path]);
-        throw error;
-      }
-      Alert.alert('Submitted','Your KYC document was uploaded successfully and is waiting for administrator review.');
-      setKycDocument(null);
-      await loadData();
-    } catch (error) {
-      Alert.alert('KYC upload failed', error?.message || 'The document could not be uploaded. Check your connection and try again.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const addBeneficiary = async () => {
-    const country = selectedCountry;
-    if (!beneName.trim() || !beneAccount.trim()) { Alert.alert('Missing details','Enter the beneficiary name and account or wallet number.'); return; }
-    const {error} = await supabase.from('beneficiaries').insert({
-      user_id:session.user.id,full_name:beneName.trim(),country,payout_method:'bank_transfer',
-      account_or_wallet:beneAccount.trim(),bank_name:beneBank.trim() || null
-    });
-    if (error) Alert.alert('Could not save beneficiary',error.message);
-    else { setBeneName('');setBeneAccount('');setBeneBank('');Alert.alert('Saved','Beneficiary added.');loadData(); }
-  };
-
-  const rate = rates.find(x=>x.to_currency === (CURRENCIES.find(c=>c.country===selectedCountry)?.code));
-  const amountNum = Math.max(0,Number(sendAmount)||0);
-  const fee = amountNum >= 200 && amountNum < 800 ? 10 : 0;
-  const promoEligible = amountNum >= 800 && amountNum <= 5000 && ['INR','PKR'].includes(rate?.to_currency);
-  const effectiveRate = rate ? Number(rate.rate) + (promoEligible ? 1 : 0) : 0;
-  const receive = rate ? amountNum * effectiveRate : 0;
-
-  const submitTransfer = async () => {
-    if (kyc?.status !== 'approved') { Alert.alert('KYC required','Your identity verification must be approved before creating a transfer.'); return; }
-    if (!selectedBeneficiary) { Alert.alert('Choose beneficiary','Select a saved beneficiary first.'); return; }
-    if (amountNum < 200 || amountNum > 5000) { Alert.alert('Transfer limit','Transfers must be between AED 200 and AED 5,000.'); return; }
-    if (!rate) { Alert.alert('Rate unavailable','There is no active approved rate for this currency. Please contact support.'); return; }
-    const bene = beneficiaries.find(x=>x.id===selectedBeneficiary);
-    if (!bene || bene.country !== selectedCountry) { Alert.alert('Beneficiary mismatch','Select a beneficiary in the selected destination country.'); return; }
-    const {data,error} = await supabase.from('remittance_transfers').insert({
-      user_id:session.user.id,beneficiary_id:bene.id,send_amount:amountNum,send_currency:'AED',
-      receive_amount:receive,receive_currency:rate.to_currency,exchange_rate:effectiveRate,
-      fee,service_fee:fee > 0 ? 9.52 : 0,vat_amount:fee > 0 ? 0.48 : 0,total_debit:amountNum+fee,
-      status:'pending',payment_method:'wallet'
-    }).select('reference').single();
-    if (error) Alert.alert('Transfer request failed',error.message);
-    else { Alert.alert('Request submitted','Reference: '+data.reference+'\nYour request is pending administrator review. No funds have been deducted yet.');setTab('Activity');loadData(); }
-  };
-
   const submitFunds = async () => {
     const n = Number(fundAmount);
     if (!Number.isFinite(n) || n < 200 || n > 5000) { Alert.alert('Deposit limit','Deposits must be between AED 200 and AED 5,000.'); return; }
@@ -300,45 +163,11 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = ['Home','Send','Wallet','Activity','Profile',...(isAdmin?['Admin']:[])];
+  const tabs = ['Home','Send','Wallet','Activity','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);loadData();}} tintColor={GOLD}/>}>
-      {tab==='Admin' && isAdmin && <>
-        <Heading eyebrow="ADMINISTRATION" title="Customer deposits" subtitle="Review wallet top-up requests submitted from customer accounts."/>
-        <Heading eyebrow="REMITTANCE OPERATIONS" title="Transfer queue" subtitle="Review customer transfers and record verified manual payouts."/>
-        <Button title="Refresh transfers" secondary onPress={loadAdminTransfers}/>
-        {adminTransfers.length===0?<Empty text="No transfers found."/>:adminTransfers.map(item=><Card key={item.id}>
-          <View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference}</Text><StatusPill status={item.status}/></View>
-          <Text style={styles.rowSub}>{new Date(item.created_at).toLocaleString()} · Customer {item.user_id}</Text>
-          <View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.send_amount).toFixed(2)}</Text><Text style={styles.transferReceive}>{Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text></View>
-          <Text style={styles.body}>Beneficiary ID: {item.beneficiary_id}</Text><Text style={styles.body}>Rate: 1 AED = {item.exchange_rate} {item.receive_currency} · Fee AED {Number(item.fee||0).toFixed(2)}</Text>
-          {['pending','under_review'].includes(item.status)&&<Button title="Move to processing" onPress={()=>updateAdminTransfer(item,'processing')}/>}
-          {['pending','under_review','processing'].includes(item.status)&&<>
-            <Text style={styles.label}>PAYOUT CHANNEL</Text><View style={styles.countryGrid}>{[['bank_transfer','Bank transfer'],['cash_payout','Cash payout'],['wallet_payout','Wallet payout'],['other_manual','Other manual']].map(([v,l])=><Pressable key={v} onPress={()=>setPayoutChannels(p=>({...p,[item.id]:v}))} style={[styles.countryPill,(payoutChannels[item.id]||'bank_transfer')===v&&styles.countryPillActive]}><Text>{l}</Text></Pressable>)}</View>
-            <Field label="Actual payout reference / UTR" value={payoutRefs[item.id]||''} onChangeText={v=>setPayoutRefs(p=>({...p,[item.id]:v}))}/>
-            <Field label="Payout evidence note" value={payoutEvidence[item.id]||''} onChangeText={v=>setPayoutEvidence(p=>({...p,[item.id]:v}))} multiline/>
-            <Button title="Confirm payout delivered" onPress={()=>confirmAdminPayout(item)}/>
-            <Button title="Reject & release wallet hold" secondary onPress={()=>updateAdminTransfer(item,'rejected')}/>
-            <Button title="Cancel & release wallet hold" secondary onPress={()=>updateAdminTransfer(item,'cancelled')}/>
-          </>}
-        </Card>)}
-        <Button title="Refresh deposit requests" secondary onPress={loadAdminFunds}/>
-        {adminFunds.length===0?<Empty text="No deposit requests found."/>:adminFunds.map(item=><Card key={item.id}>
-          <View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference_code||item.id}</Text><StatusPill status={item.status}/></View>
-          <Text style={styles.rowSub}>{String(item.funding_method||'').replaceAll('_',' ')} · {new Date(item.created_at).toLocaleString()}</Text>
-          <View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.amount).toFixed(2)}</Text><Text style={styles.rowSub}>{item.currency||'AED'}</Text></View>
-          <Text style={styles.body}>Customer ID: {item.user_id}</Text>
-          {item.reference_note?<Text style={styles.body}>Reference: {item.reference_note}</Text>:null}
-          {['pending','under_review'].includes(item.status)&&<View style={{gap:4}}>
-            {item.status==='pending'&&<Button title="Mark under review" secondary onPress={()=>reviewFund(item,'under_review')}/>}
-            <Button title="Verify payment & credit wallet" onPress={()=>reviewFund(item,'accepted')}/>
-            <Button title="Reject request" secondary onPress={()=>reviewFund(item,'rejected')}/>
-          </View>}
-        </Card>)}
-        <Text style={styles.disclaimer}>Approval credits the wallet. Verify the actual payment independently before approving. Admin actions are restricted by the database function.</Text>
-      </>}
       {tab==='Home' && <>
         <View style={styles.heroCard}><Text style={styles.eyebrow}>AVAILABLE WALLET BALANCE</Text><Text style={styles.heroBalance}>AED {Number(wallet?.balance || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.heroCaption}>Your AED wallet</Text><View style={styles.heroActions}><Pressable style={styles.heroAction} onPress={()=>setTab('Send')}><Text style={styles.heroActionText}>↗  Send money</Text></Pressable><Pressable style={styles.heroAction} onPress={()=>setTab('Wallet')}><Text style={styles.heroActionText}>＋  Add funds</Text></Pressable></View></View>
         <View style={{backgroundColor:'#1D2B27',borderColor:'#80683D',borderWidth:1,borderRadius:12,overflow:'hidden',paddingVertical:11,marginBottom:18}}><Animated.View style={{flexDirection:'row',width:1900,transform:[{translateX:tickerAnim.interpolate({inputRange:[0,1],outputRange:[360,-1500]})}]}}>{[0,1].map(copy=><View key={copy} style={{flexDirection:'row'}}>{['INR','PKR','NPR','BDT','EGP','PHP','LKR','IDR','THB','VND','UGX','GHS','KES','MAD'].map(code=><Text key={code} style={{color:'#F4E5C3',fontSize:12,fontWeight:'800',marginRight:22}}>{'AED → '+code+'  '+(tickerRates[code] ? tickerRates[code].toFixed(4) : 'Loading…')}</Text>)}</View>)}</Animated.View></View><Text style={{color:'#9DA9A2',fontSize:10,marginTop:-10,marginBottom:14}}>LIVE AED rates · {tickerUpdatedAt ? 'Updated '+tickerUpdatedAt.toLocaleTimeString() : 'Waiting for rate feed'}</Text><Heading eyebrow="YOUR ACCOUNT" title={'Hello, '+(profile?.full_name?.split(' ')[0] || 'there')} subtitle="Here is your account at a glance."/>
