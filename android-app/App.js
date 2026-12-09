@@ -52,6 +52,7 @@ export default function App() {
   const [transfers,setTransfers] = useState([]);
   const [walletHistory,setWalletHistory] = useState([]);
   const [fundRequests,setFundRequests] = useState([]);
+  const [notifications,setNotifications] = useState([]);
   const [isAdmin,setIsAdmin] = useState(false);
   const [adminTransfers,setAdminTransfers] = useState([]);
   const [adminFunds,setAdminFunds] = useState([]);
@@ -85,7 +86,7 @@ export default function App() {
     setLoading(true);
     try {
       const uid = session.user.id;
-      const [p,w,k,b,t,wh,f,r,admin] = await Promise.all([
+      const [p,w,k,b,t,wh,f,r,admin,n] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',uid).maybeSingle(),
         supabase.from('wallet_accounts').select('*').eq('user_id',uid).maybeSingle(),
         supabase.from('kyc_submissions').select('*').eq('user_id',uid).maybeSingle(),
@@ -94,13 +95,14 @@ export default function App() {
         supabase.from('wallet_transactions').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(30),
         supabase.from('fund_requests').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(20),
         supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency'),
-        supabase.from('admin_users').select('user_id').eq('user_id',uid).maybeSingle()
+        supabase.from('admin_users').select('user_id').eq('user_id',uid).maybeSingle(),
+        supabase.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(50)
       ]);
       const error = [p,w,k,b,t,wh,f,r].find(x=>x.error);
       if (error) setMessage(error.error.message);
       setProfile(p.data || null); setWallet(w.data || null); setKyc(k.data || null);
       setBeneficiaries(b.data || []); setTransfers(t.data || []); setWalletHistory(wh.data || []);
-      setFundRequests(f.data || []); setRates(r.data || []); setIsAdmin(Boolean(admin.data));
+      setFundRequests(f.data || []); setRates(r.data || []); setIsAdmin(Boolean(admin.data)); setNotifications(n.data || []);
       if (p.data?.full_name) setKycName(p.data.full_name);
     } catch(e) { setMessage(e.message || 'Unable to refresh account data.'); }
     finally { setLoading(false); setRefreshing(false); }
@@ -211,11 +213,15 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = ['Home','Send','Wallet','Activity','Profile',...(isAdmin?['Admin']:[])];
+  const tabs = ['Home','Send','Wallet','Activity','Notifications','Profile',...(isAdmin?['Admin']:[])];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);loadData();}} tintColor={GOLD}/>}>
+      {tab==='Notifications' && <>
+        <Heading eyebrow="ACCOUNT UPDATES" title="Notifications" subtitle="Updates on your KYC, deposits and transfer progress."/>
+        {notifications.length?notifications.map(item=><Pressable key={item.id} onPress={async()=>{if(!item.read_at){await supabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id);setNotifications(list=>list.map(x=>x.id===item.id?{...x,read_at:new Date().toISOString()}:x));}}}><Card style={{borderWidth:item.read_at?0:1,borderColor:GOLD}}><Text style={styles.detailTitle}>{item.title}</Text><Text style={styles.detailHint}>{item.body}</Text><Text style={styles.detailHint}>{new Date(item.created_at).toLocaleString()}</Text><Text style={{fontSize:10,color:GOLD,fontWeight:'900',marginTop:6}}>{item.read_at?'READ':'NEW · TAP TO MARK READ'}</Text></Card></Pressable>):<Empty text="No notifications yet. Updates will appear here."/>}
+      </>}
       {tab==='Admin' && isAdmin && <>
         <Heading eyebrow="AUTHORISED ADMINISTRATION" title="Operations dashboard" subtitle="Review customer deposits, KYC submissions and remittance transfers."/>
         <Button title="Refresh all admin queues" secondary onPress={loadAdminQueues}/>
