@@ -234,7 +234,7 @@ export default function App() {
     const err=[t,f,k].find(x=>x.error); if(err){setMessage('Admin queue: '+err.error.message);return;}
     setAdminTransfers(t.data||[]);setAdminFunds(f.data||[]);setAdminKycs(k.data||[]);
   };
-  useEffect(()=>{if(isAdmin)loadAdminQueues();},[isAdmin]);
+  useEffect(()=>{if(isAdmin){setTab('Approve KYC');loadAdminQueues();}else{setTab('Home');}},[isAdmin]);
   const adminTransferAction = (item,status) => Alert.alert('Confirm transfer update','Set '+item.reference+' to '+status+'?',[
     {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
       const {error}=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:item.id,p_status:status,p_admin_notes:'Reviewed in Dubai Exchange admin mode'});
@@ -413,7 +413,7 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = ['Home','Send','Wallet','Activity','Notifications','Profile',...(isAdmin?['Admin']:[])];
+  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Verify Transfers'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
@@ -422,10 +422,37 @@ export default function App() {
         <Heading eyebrow="ACCOUNT UPDATES" title="Notifications" subtitle="Updates on your KYC, deposits and transfer progress."/>
         {notifications.length?notifications.map(item=><Pressable key={item.id} onPress={async()=>{if(!item.read_at){await supabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id);setNotifications(list=>list.map(x=>x.id===item.id?{...x,read_at:new Date().toISOString()}:x));}}}><Card style={{borderWidth:item.read_at?0:1,borderColor:GOLD}}><Text style={styles.detailTitle}>{item.title}</Text><Text style={styles.detailHint}>{item.body}</Text><Text style={styles.detailHint}>{new Date(item.created_at).toLocaleString()}</Text><Text style={{fontSize:10,color:GOLD,fontWeight:'900',marginTop:6}}>{item.read_at?'READ':'NEW · TAP TO MARK READ'}</Text></Card></Pressable>):<Empty text="No notifications yet. Updates will appear here."/>}
       </>}
-      {tab==='Admin' && isAdmin && <>
-        <Heading eyebrow="AUTHORISED ADMINISTRATION" title="Operations dashboard" subtitle="Review customer deposits, KYC submissions and remittance transfers."/>
-        <Button title="Refresh all admin queues" secondary onPress={loadAdminQueues}/>
-        <Heading eyebrow="REMITTANCE" title={`Transfers (${adminTransfers.length})`}/>
+      {tab==='Approve KYC' && isAdmin && <>
+        <Heading eyebrow="ADMIN OPERATIONS" title={`Approve KYC (${adminKycs.length})`} subtitle="Review customer identity submissions and make a decision."/>
+        <Button title="Refresh KYC queue" secondary onPress={loadAdminQueues}/>
+        {adminKycs.length?adminKycs.map(item=><Card key={item.id}>
+          <Text style={styles.detailTitle}>{item.full_name} · {item.status}</Text>
+          <Text style={styles.detailHint}>{item.nationality} · {item.id_type} · {item.id_number}</Text>
+          <Text style={styles.detailHint}>Document: {item.document_path||'Not attached'}</Text>
+          {item.status==='pending'&&<>
+            <Button title="Approve KYC" onPress={()=>adminKycAction(item,'approved')}/>
+            <Button title="Reject KYC" secondary onPress={()=>adminKycAction(item,'rejected')}/>
+          </>}
+        </Card>):<Empty text="No KYC submissions waiting for review."/>}
+      </>}
+      {tab==='Verify Deposits' && isAdmin && <>
+        <Heading eyebrow="ADMIN OPERATIONS" title={`Verify Deposits (${adminFunds.length})`} subtitle="Review payment references and receipts before crediting customer wallets."/>
+        <Button title="Refresh deposit queue" secondary onPress={loadAdminQueues}/>
+        {adminFunds.length?adminFunds.map(item=><Card key={item.id}>
+          <Text style={styles.detailTitle}>{item.reference_code||item.id} · {item.status}</Text>
+          <Text style={styles.detailHint}>AED {item.amount} · {item.funding_method} · {item.user_id}</Text>
+          <Text style={styles.detailHint}>Reference: {item.reference_note||'Not provided'}</Text>
+          <Text style={styles.detailHint}>Receipt: {item.proof_path||'Not attached'}</Text>
+          {['pending','under_review'].includes(item.status)&&<>
+            <Button title="Mark under review" secondary onPress={()=>adminFundAction(item,'under_review')}/>
+            <Button title="Verify payment & credit wallet" onPress={()=>adminFundAction(item,'accepted')}/>
+            <Button title="Reject deposit" secondary onPress={()=>adminFundAction(item,'rejected')}/>
+          </>}
+        </Card>):<Empty text="No deposits waiting for verification."/>}
+      </>}
+      {tab==='Verify Transfers' && isAdmin && <>
+        <Heading eyebrow="ADMIN OPERATIONS" title={`Verify Transfers (${adminTransfers.length})`} subtitle="Review remittance requests and confirm payout only after the recipient has been paid."/>
+        <Button title="Refresh transfer queue" secondary onPress={loadAdminQueues}/>
         {adminTransfers.length?adminTransfers.map(item=><Card key={item.id}>
           <Text style={styles.detailTitle}>{item.reference} · {item.status}</Text>
           <Text style={styles.detailHint}>Customer {item.user_id}</Text>
@@ -437,28 +464,7 @@ export default function App() {
             <Button title="Confirm payout delivered" onPress={()=>adminPayoutAction(item)}/>
             <Button title="Reject & release wallet hold" secondary onPress={()=>adminTransferAction(item,'rejected')}/>
           </>}
-        </Card>):<Empty text="No transfers in the admin queue."/>}
-        <Heading eyebrow="WALLET" title={`Deposit requests (${adminFunds.length})`}/>
-        {adminFunds.map(item=><Card key={item.id}>
-          <Text style={styles.detailTitle}>{item.reference_code||item.id} · {item.status}</Text>
-          <Text style={styles.detailHint}>AED {item.amount} · {item.funding_method} · {item.user_id}</Text>
-          <Text style={styles.detailHint}>Reference: {item.reference_note||'Not provided'} · Proof: {item.proof_path||'Not attached'}</Text>
-          {['pending','under_review'].includes(item.status)&&<>
-            <Button title="Mark under review" secondary onPress={()=>adminFundAction(item,'under_review')}/>
-            <Button title="Verify payment & credit wallet" onPress={()=>adminFundAction(item,'accepted')}/>
-            <Button title="Reject deposit" secondary onPress={()=>adminFundAction(item,'rejected')}/>
-          </>}
-        </Card>)}
-        <Heading eyebrow="IDENTITY VERIFICATION" title={`KYC submissions (${adminKycs.length})`}/>
-        {adminKycs.map(item=><Card key={item.id}>
-          <Text style={styles.detailTitle}>{item.full_name} · {item.status}</Text>
-          <Text style={styles.detailHint}>{item.nationality} · {item.id_type} · {item.id_number}</Text>
-          <Text style={styles.detailHint}>Document: {item.document_path||'Not attached'}</Text>
-          {item.status==='pending'&&<>
-            <Button title="Approve KYC" onPress={()=>adminKycAction(item,'approved')}/>
-            <Button title="Reject KYC" secondary onPress={()=>adminKycAction(item,'rejected')}/>
-          </>}
-        </Card>)}
+        </Card>):<Empty text="No transfers waiting for verification."/>}
       </>}
       {tab==='Home' && <>
         <View style={styles.heroCard}><Text style={styles.eyebrow}>AVAILABLE WALLET BALANCE</Text><Text style={styles.heroBalance}>AED {Number(wallet?.balance || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.heroCaption}>Your AED wallet</Text><View style={styles.heroActions}><Pressable style={styles.heroAction} onPress={()=>setTab('Send')}><Text style={styles.heroActionText}>↗  Send money</Text></Pressable><Pressable style={styles.heroAction} onPress={()=>setTab('Wallet')}><Text style={styles.heroActionText}>＋  Add funds</Text></Pressable></View></View>
