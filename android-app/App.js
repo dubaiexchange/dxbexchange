@@ -145,7 +145,7 @@ export default function App() {
     setLoading(true);
     try {
       const uid = session.user.id;
-      const [p,w,k,b,t,wh,f,r,admin,n] = await Promise.all([
+      const [p,w,k,b,t,wh,f,r,admin,n,tr] = await Promise.all([
         supabase.from('profiles').select('*').eq('id',uid).maybeSingle(),
         supabase.from('wallet_accounts').select('*').eq('user_id',uid).maybeSingle(),
         supabase.from('kyc_submissions').select('*').eq('user_id',uid).maybeSingle(),
@@ -155,13 +155,17 @@ export default function App() {
         supabase.from('fund_requests').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(20),
         supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency'),
         supabase.from('admin_users').select('user_id').eq('user_id',uid).maybeSingle(),
-        supabase.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(50)
+        supabase.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(50),
+        supabase.from('fx_rates_test').select('*').eq('from_currency','AED').eq('is_test',true).order('to_currency')
       ]);
-      const error = [p,w,k,b,t,wh,f,r].find(x=>x.error);
+      const error = [p,w,k,b,t,wh,f,r,tr].find(x=>x.error);
       if (error) setMessage(error.error.message);
       setProfile(p.data || null); setWallet(w.data || null); setKyc(k.data || null);
       setBeneficiaries(b.data || []); setTransfers(t.data || []); setWalletHistory(wh.data || []);
       setFundRequests(f.data || []); setRates(r.data || []); setIsAdmin(Boolean(admin.data)); setNotifications(n.data || []);
+      const testRows = tr.data || [];
+      setTickerRates(Object.fromEntries(testRows.map(row => [row.to_currency, Number(row.rate)])));
+      setTickerUpdatedAt(testRows[0]?.provider_updated_at || testRows[0]?.fetched_at ? new Date(testRows[0]?.provider_updated_at || testRows[0]?.fetched_at) : null);
       if (p.data?.full_name) setKycName(p.data.full_name);
     } catch(e) { setMessage(e.message || 'Unable to refresh account data.'); }
     finally { setLoading(false); setRefreshing(false); }
@@ -197,24 +201,6 @@ export default function App() {
     return () => loop.stop();
   },[splashAnim]);
   useEffect(() => { if (session) loadData(); },[session,loadData]);
-
-  useEffect(() => {
-    let active = true;
-    const loadTickerRates = async () => {
-      try {
-        const response = await fetch('https://api.exchangerate.dev/v1/latest/AED');
-        if (!response.ok) throw new Error('Rate provider unavailable');
-        const payload = await response.json();
-        const values = payload.rates || payload.data?.rates || {};
-        const supported = ['INR','PKR','NPR','BDT','EGP','PHP','LKR','IDR','THB','VND','UGX','GHS','KES','MAD'];
-        const next = Object.fromEntries(supported.filter(code => Number(values[code]) > 0).map(code => [code,Number(values[code])]));
-        if (active) { setTickerRates(next); setTickerUpdatedAt(new Date()); }
-      } catch (e) { if (active) setMessage('Live exchange rates are temporarily unavailable.'); }
-    };
-    loadTickerRates();
-    const timer = setInterval(loadTickerRates, 15 * 60 * 1000);
-    return () => { active = false; clearInterval(timer); };
-  },[]);
 
   useEffect(() => {
     tickerAnim.setValue(0);
@@ -468,7 +454,7 @@ export default function App() {
       </>}
       {tab==='Home' && <>
         <View style={styles.heroCard}><Text style={styles.eyebrow}>AVAILABLE WALLET BALANCE</Text><Text style={styles.heroBalance}>AED {Number(wallet?.balance || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.heroCaption}>Your AED wallet</Text><View style={styles.heroActions}><Pressable style={styles.heroAction} onPress={()=>setTab('Send')}><Text style={styles.heroActionText}>↗  Send money</Text></Pressable><Pressable style={styles.heroAction} onPress={()=>setTab('Wallet')}><Text style={styles.heroActionText}>＋  Add funds</Text></Pressable></View></View>
-        <View style={{backgroundColor:'#1D2B27',borderColor:'#80683D',borderWidth:1,borderRadius:12,overflow:'hidden',paddingVertical:11,marginBottom:18}}><Animated.View style={{flexDirection:'row',width:1900,transform:[{translateX:tickerAnim.interpolate({inputRange:[0,1],outputRange:[360,-1500]})}]}}>{[0,1].map(copy=><View key={copy} style={{flexDirection:'row'}}>{['INR','PKR','NPR','BDT','EGP','PHP','LKR','IDR','THB','VND','UGX','GHS','KES','MAD'].map(code=><Text key={code} style={{color:'#F4E5C3',fontSize:12,fontWeight:'800',marginRight:22}}>{'AED → '+code+'  '+(tickerRates[code] ? tickerRates[code].toFixed(4) : 'Loading…')}</Text>)}</View>)}</Animated.View></View><Text style={{color:'#9DA9A2',fontSize:10,marginTop:-10,marginBottom:14}}>LIVE AED rates · {tickerUpdatedAt ? 'Updated '+tickerUpdatedAt.toLocaleTimeString() : 'Waiting for rate feed'}</Text><Heading eyebrow="YOUR ACCOUNT" title={'Hello, '+(profile?.full_name?.split(' ')[0] || 'there')} subtitle="Here is your account at a glance."/>
+        <View style={{backgroundColor:'#1D2B27',borderColor:'#80683D',borderWidth:1,borderRadius:12,overflow:'hidden',paddingVertical:11,marginBottom:18}}><Animated.View style={{flexDirection:'row',width:1900,transform:[{translateX:tickerAnim.interpolate({inputRange:[0,1],outputRange:[360,-1500]})}]}}>{[0,1].map(copy=><View key={copy} style={{flexDirection:'row'}}>{['INR','PKR','NPR','BDT','EGP','PHP','LKR','IDR','THB','VND','UGX','GHS','KES','MAD'].map(code=><Text key={code} style={{color:'#F4E5C3',fontSize:12,fontWeight:'800',marginRight:22}}>{'AED → '+code+'  '+(tickerRates[code] ? tickerRates[code].toFixed(4) : 'Loading…')}</Text>)}</View>)}</Animated.View></View><Text style={{color:'#9DA9A2',fontSize:10,marginTop:-10,marginBottom:14}}>TEST REFERENCE RATES · Not valid for customer transfers · {tickerUpdatedAt ? 'Provider data '+tickerUpdatedAt.toLocaleString() : 'Waiting for test feed setup'}</Text><Heading eyebrow="YOUR ACCOUNT" title={'Hello, '+(profile?.full_name?.split(' ')[0] || 'there')} subtitle="Here is your account at a glance."/>
         <View style={styles.statRow}><Card style={styles.statCard}><Text style={styles.statLabel}>KYC STATUS</Text><Text style={styles.statValue}>{(kyc?.status || 'Not submitted').replace('_',' ')}</Text></Card><Card style={styles.statCard}><Text style={styles.statLabel}>BENEFICIARIES</Text><Text style={styles.statValue}>{beneficiaries.length}</Text></Card></View>
         <Heading eyebrow="RECENT ACTIVITY" title="Latest transfers"/>
         {transfers.slice(0,3).length ? transfers.slice(0,3).map(t=><TransferRow key={t.id} item={t} onPress={()=>setSelectedTransfer(t)}/>) : <Empty text="Your transfer history will appear here."/>}
