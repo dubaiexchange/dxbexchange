@@ -7,7 +7,7 @@ const money=v=>'AED '+Number(v||0).toLocaleString('en-AE',{minimumFractionDigits
 const date=v=>v?new Date(v).toLocaleString():'—';
 const statusLabel=s=>(s||'pending').replaceAll('_',' ');
 export default function AdminPortal({user,onBack,onSignOut}){
- const [rows,setRows]=useState([]),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[profiles,setProfiles]=useState({}),[beneficiaries,setBeneficiaries]=useState({}),[wallets,setWallets]=useState({}),[reviews,setReviews]=useState({}),[payouts,setPayouts]=useState({});
+ const [rows,setRows]=useState([]),[fundRequests,setFundRequests]=useState([]),[fundProfiles,setFundProfiles]=useState({}),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[profiles,setProfiles]=useState({}),[beneficiaries,setBeneficiaries]=useState({}),[wallets,setWallets]=useState({}),[reviews,setReviews]=useState({}),[payouts,setPayouts]=useState({});
  const [review,setReview]=useState({identity_verified:false,beneficiary_details_verified:false,source_of_funds_verified:false,transfer_purpose_verified:false,sanctions_result:'not_checked',pep_result:'not_checked',adverse_media_result:'not_checked',risk_rating:'unassessed',decision:'pending',review_notes:''});
  const [payout,setPayout]=useState({payout_channel:'bank_transfer',payout_reference:'',evidence_note:''});
  const [kyc,setKyc]=useState({});
@@ -17,6 +17,13 @@ export default function AdminPortal({user,onBack,onSignOut}){
   const t=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false});
   if(t.error){setMessage(t.error.message);setBusy(false);return;}
   const list=t.data||[];setRows(list);
+  const fr=await supabase.from('fund_requests').select('*').order('created_at',{ascending:false});
+  if(fr.error){setMessage('Transfers loaded, but deposits could not be loaded: '+fr.error.message);}
+  const funds=fr.data||[];setFundRequests(funds);
+  const fundIds=[...new Set(funds.map(x=>x.user_id))];
+  const fp=fundIds.length?await supabase.from('profiles').select('*').in('id',fundIds):{data:[]};
+  if(fp.error){setMessage('Deposit customer details unavailable: '+fp.error.message);}
+  setFundProfiles(Object.fromEntries((fp.data||[]).map(x=>[x.id,x])));
   const ids=[...new Set(list.map(x=>x.user_id))];
   const beneIds=[...new Set(list.map(x=>x.beneficiary_id).filter(Boolean))];
   const [p,b,w,c,m,k]=await Promise.all([
@@ -65,6 +72,17 @@ export default function AdminPortal({user,onBack,onSignOut}){
   setMessage(decision==='cleared'?'Verification cleared. Transfer may now proceed to manual payout.':'Transfer rejected and wallet hold release requested.');
   await load();setBusy(false);
  };
+ const reviewFundRequest=async(request,status)=>{
+  if(!request)return;
+  const note=status==='accepted'?'Deposit verified by administrator; wallet credit approved.':status==='rejected'?'Deposit rejected after administrator review.':'Deposit moved to administrator review.';
+  if(status==='accepted'&&!window.confirm('Confirm the deposit has been independently verified and credit AED '+Number(request.amount).toFixed(2)+' to the customer wallet?'))return;
+  if(status==='rejected'&&!window.confirm('Reject deposit '+request.reference_code+'?'))return;
+  setBusy(true);setMessage('');
+  const {data,error}=await supabase.rpc('admin_process_fund_request',{p_request_id:request.id,p_status:status,p_verified_amount:status==='accepted'?Number(request.amount):null,p_admin_notes:note});
+  if(error){setMessage('Deposit review failed: '+error.message);setBusy(false);return;}
+  setMessage(status==='accepted'?'Deposit approved; AED '+Number(data?.credited_amount||request.amount).toFixed(2)+' credited to wallet.':status==='rejected'?'Deposit rejected.':'Deposit marked under review.');
+  await load();setBusy(false);
+ };
  const cancelAndRefund=async()=>{
   if(!selected||!['pending','under_review','processing'].includes(selected.status)){setMessage('Only an open transfer can be cancelled and refunded.');return;}
   const amount=Number(selected.total_debit??selected.send_amount??0);
@@ -101,6 +119,19 @@ export default function AdminPortal({user,onBack,onSignOut}){
   <main className="dx-main"><header className="dx-top"><div><div className="dx-crumb">ADMINISTRATION / TRANSFERS</div><h1>Transfer operations</h1></div><div className="dx-top-actions"><span>{user.email}</span><button onClick={load}><RefreshCw size={16}/> Refresh</button><button onClick={onBack}><ArrowLeft size={16}/> Portal</button><button onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></header>
   <section className="dx-stats"><div><small>Open transfers</small><b>{counts.open}</b></div><div><small>Manual payout processing</small><b>{counts.processing}</b></div><div><small>Paid</small><b>{counts.paid}</b></div><div><small>Rejected</small><b>{counts.rejected}</b></div></section>
   {message&&<div className="dx-message" role="status">{message}</div>}
+  <section className="dx-queue dx-deposit-queue" style={{marginBottom:22}}>
+   <div className="dx-queue-head"><div><h2>Customer deposits</h2><p>Pending wallet top-ups submitted from the mobile app.</p></div><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></div>
+   {!fundRequests.length?<div className="dx-empty">No deposit requests found.</div>:fundRequests.map(r=><div key={r.id} className="dx-row" style={{alignItems:'center'}}>
+    <div><b>{r.reference_code}</b><small>{fundProfiles[r.user_id]?.full_name||fundProfiles[r.user_id]?.email||r.user_id}</small><small>{String(r.funding_method||'').replaceAll('_',' ')} · {date(r.created_at)}</small><small>Reference: {r.reference_note||'Not supplied'} · Proof: {r.proof_path?'Uploaded':'Not attached'}</small></div>
+    <div className="dx-row-right"><b>{money(r.amount)}</b><span className={'dx-status '+r.status}>{statusLabel(r.status)}</span>
+    {['pending','under_review'].includes(r.status)&&<div style={{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}}>
+     {r.status==='pending'&&<button disabled={busy} onClick={()=>reviewFundRequest(r,'under_review')}>Review</button>}
+     <button disabled={busy} onClick={()=>reviewFundRequest(r,'accepted')}>Verify & credit</button>
+     <button className="danger" disabled={busy} onClick={()=>reviewFundRequest(r,'rejected')}>Reject</button>
+    </div>}</div>
+   </div>)}
+   <small className="dx-hint">Only approve after independently confirming the payment. Approval credits the verified amount once through the protected database function.</small>
+  </section>
   <section className="dx-layout"><div className="dx-queue"><div className="dx-queue-head"><div><h2>Transfer queue</h2><p>Search by reference, customer or beneficiary.</p></div><span>{visible.length} records</span></div><div className="dx-filters"><div className="dx-search"><Search size={16}/><input placeholder="Search transfers…" value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="open">Open transfers</option><option value="pending">Pending</option><option value="under_review">Under review</option><option value="processing">Processing</option><option value="paid">Paid</option><option value="rejected">Rejected</option></select></div>
   {visible.map(r=>{const p=profiles[r.user_id]||{},b=beneficiaries[r.beneficiary_id]||{};return <button key={r.id} className={'dx-row '+(selected?.id===r.id?'selected':'')} onClick={()=>choose(r)}><div><b>{r.reference}</b><small>{p.full_name||p.email||r.user_id}</small><small>Beneficiary: {b.full_name||'Details unavailable'}</small></div><div className="dx-row-right"><b>{money(r.total_debit??(Number(r.send_amount)+Number(r.fee)))}</b><span className={'dx-status '+r.status}>{statusLabel(r.status)}</span></div></button>})}
   {!visible.length&&<div className="dx-empty">No transfers match this filter.</div>}</div>
