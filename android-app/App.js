@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, KeyboardAvoidingView, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Animated, Linking, Modal, KeyboardAvoidingView, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { supabase } from './src/lib/supabase';
@@ -54,6 +54,9 @@ export default function App() {
   const [isAdmin,setIsAdmin] = useState(false);
   const [adminFunds,setAdminFunds] = useState([]);
   const [rates,setRates] = useState([]);
+  const [tickerRates,setTickerRates] = useState({});
+  const [tickerUpdatedAt,setTickerUpdatedAt] = useState(null);
+  const tickerAnim = useRef(new Animated.Value(0)).current;
   const [selectedCountry,setSelectedCountry] = useState('India');
   const [selectedBeneficiary,setSelectedBeneficiary] = useState('');
   const [selectedTransfer,setSelectedTransfer] = useState(null);
@@ -104,6 +107,31 @@ export default function App() {
     return () => subscription.unsubscribe();
   },[]);
   useEffect(() => { if (session) loadData(); },[session,loadData]);
+
+  useEffect(() => {
+    let active = true;
+    const loadTickerRates = async () => {
+      try {
+        const response = await fetch('https://api.exchangerate.dev/v1/latest/AED');
+        if (!response.ok) throw new Error('Rate provider unavailable');
+        const payload = await response.json();
+        const values = payload.rates || payload.data?.rates || {};
+        const supported = ['INR','PKR','NPR','BDT','EGP','PHP','LKR','IDR','THB','VND','UGX','GHS','KES','MAD'];
+        const next = Object.fromEntries(supported.filter(code => Number(values[code]) > 0).map(code => [code,Number(values[code])]));
+        if (active) { setTickerRates(next); setTickerUpdatedAt(new Date()); }
+      } catch (e) { if (active) setMessage('Live exchange rates are temporarily unavailable.'); }
+    };
+    loadTickerRates();
+    const timer = setInterval(loadTickerRates, 15 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
+  },[]);
+
+  useEffect(() => {
+    tickerAnim.setValue(0);
+    const loop = Animated.loop(Animated.timing(tickerAnim,{toValue:1,duration:42000,useNativeDriver:true}));
+    loop.start();
+    return () => loop.stop();
+  },[tickerAnim]);
 
   const loadAdminFunds = async () => {
     if (!isAdmin) return;
@@ -245,14 +273,14 @@ export default function App() {
       </>}
       {tab==='Home' && <>
         <View style={styles.heroCard}><Text style={styles.eyebrow}>AVAILABLE WALLET BALANCE</Text><Text style={styles.heroBalance}>AED {Number(wallet?.balance || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.heroCaption}>Your AED wallet</Text><View style={styles.heroActions}><Pressable style={styles.heroAction} onPress={()=>setTab('Send')}><Text style={styles.heroActionText}>↗  Send money</Text></Pressable><Pressable style={styles.heroAction} onPress={()=>setTab('Wallet')}><Text style={styles.heroActionText}>＋  Add funds</Text></Pressable></View></View>
-        <Heading eyebrow="YOUR ACCOUNT" title={'Hello, '+(profile?.full_name?.split(' ')[0] || 'there')} subtitle="Here is your account at a glance."/>
+        <View style={{backgroundColor:'#1D2B27',borderColor:'#80683D',borderWidth:1,borderRadius:12,overflow:'hidden',paddingVertical:11,marginBottom:18}}><Animated.View style={{flexDirection:'row',width:1900,transform:[{translateX:tickerAnim.interpolate({inputRange:[0,1],outputRange:[360,-1500]})}]}}>{[0,1].map(copy=><View key={copy} style={{flexDirection:'row'}}>{['INR','PKR','NPR','BDT','EGP','PHP','LKR','IDR','THB','VND','UGX','GHS','KES','MAD'].map(code=><Text key={code} style={{color:'#F4E5C3',fontSize:12,fontWeight:'800',marginRight:22}}>{'AED → '+code+'  '+(tickerRates[code] ? tickerRates[code].toFixed(4) : 'Loading…')}</Text>)}</View>)}</Animated.View></View><Text style={{color:'#9DA9A2',fontSize:10,marginTop:-10,marginBottom:14}}>LIVE AED rates · {tickerUpdatedAt ? 'Updated '+tickerUpdatedAt.toLocaleTimeString() : 'Waiting for rate feed'}</Text><Heading eyebrow="YOUR ACCOUNT" title={'Hello, '+(profile?.full_name?.split(' ')[0] || 'there')} subtitle="Here is your account at a glance."/>
         <View style={styles.statRow}><Card style={styles.statCard}><Text style={styles.statLabel}>KYC STATUS</Text><Text style={styles.statValue}>{(kyc?.status || 'Not submitted').replace('_',' ')}</Text></Card><Card style={styles.statCard}><Text style={styles.statLabel}>BENEFICIARIES</Text><Text style={styles.statValue}>{beneficiaries.length}</Text></Card></View>
         <Heading eyebrow="RECENT ACTIVITY" title="Latest transfers"/>
         {transfers.slice(0,3).length ? transfers.slice(0,3).map(t=><TransferRow key={t.id} item={t} onPress={()=>setSelectedTransfer(t)}/>) : <Empty text="Your transfer history will appear here."/>}
         <Button title="View all activity" secondary onPress={()=>setTab('Activity')}/>
       </>}
       {tab==='Send' && <>
-        <Heading eyebrow="NEW REMITTANCE" title="Send money" subtitle="Choose a destination and a saved beneficiary."/>
+        <Card style={{backgroundColor:'#F7F1E5'}}><Text style={{color:'#916D31',fontWeight:'900'}}>SPECIAL TRANSFER OFFER</Text><Text style={{color:'#26352E',fontSize:13,marginTop:5}}>Get +₹1 per AED for India or +PKR 1 per AED for Pakistan on every transfer of AED 800–5,000.</Text></Card><Heading eyebrow="NEW REMITTANCE" title="Send money" subtitle="Choose a destination and a saved beneficiary."/>
         {kyc?.status!=='approved' ? <Card><Text style={styles.cardTitle}>Identity verification required</Text><Text style={styles.body}>Complete KYC and wait for approval before creating a transfer.</Text><Button title="Complete KYC" onPress={()=>setTab('Profile')}/></Card> : <>
           <Card><Text style={styles.label}>DESTINATION COUNTRY</Text><View style={styles.countryGrid}>{CURRENCIES.map(c=><Pressable key={c.code} onPress={()=>{setSelectedCountry(c.country);setSelectedBeneficiary('');}} style={[styles.countryPill,selectedCountry===c.country && styles.countryPillActive]}><Text>{c.flag} {c.country}</Text></Pressable>)}</View>
           <Text style={styles.label}>BENEFICIARY</Text>{beneficiaries.filter(b=>b.country===selectedCountry).map(b=><Pressable key={b.id} onPress={()=>setSelectedBeneficiary(b.id)} style={[styles.beneficiary,selectedBeneficiary===b.id && styles.beneficiaryActive]}><Text style={styles.beneName}>{b.full_name}</Text><Text style={styles.beneMeta}>{b.bank_name || b.account_or_wallet}</Text></Pressable>)}
