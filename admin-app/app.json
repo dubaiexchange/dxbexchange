@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Dxchange Admin",
+    "slug": "dxchange-admin",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "dxchangeadmin",
+    "android": {
+      "package": "com.dubaiexchange.admin",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#101a18"
+      }
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "00000000-0000-0000-0000-000000000000"
+      }
+    }
+  }
+}
