@@ -37,6 +37,7 @@ function Money({ value }) { return <Text style={styles.money}>AED {Number(value 
 
 export default function App() {
   const [session,setSession] = useState(null);
+  const [appReady,setAppReady] = useState(false);
   const [authMode,setAuthMode] = useState('login');
   const [email,setEmail] = useState('');
   const [password,setPassword] = useState('');
@@ -64,6 +65,7 @@ export default function App() {
   const [tickerRates,setTickerRates] = useState({});
   const [tickerUpdatedAt,setTickerUpdatedAt] = useState(null);
   const tickerAnim = useRef(new Animated.Value(0)).current;
+  const splashAnim = useRef(new Animated.Value(0)).current;
   const [selectedCountry,setSelectedCountry] = useState('India');
   const [selectedBeneficiary,setSelectedBeneficiary] = useState('');
   const [selectedTransfer,setSelectedTransfer] = useState(null);
@@ -111,11 +113,34 @@ export default function App() {
   },[session]);
 
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({data})=>setSession(data.session));
-    const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,next)=>setSession(next));
-    return () => subscription.unsubscribe();
+    if (!supabase) {
+      setAppReady(true);
+      return;
+    }
+    let mounted = true;
+    supabase.auth.getSession()
+      .then(({data}) => { if (mounted) setSession(data.session); })
+      .catch(() => {})
+      .finally(() => { if (mounted) setAppReady(true); });
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,next)=> {
+      if (mounted) setSession(next);
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   },[]);
+
+  useEffect(() => {
+    splashAnim.setValue(0);
+    const loop = Animated.loop(Animated.timing(splashAnim,{
+      toValue:1,
+      duration:1800,
+      useNativeDriver:true
+    }));
+    loop.start();
+    return () => loop.stop();
+  },[splashAnim]);
   useEffect(() => { if (session) loadData(); },[session,loadData]);
 
   useEffect(() => {
@@ -308,6 +333,17 @@ export default function App() {
 
   const logout = async () => { await supabase.auth.signOut(); setTab('Home'); };
 
+  if (!appReady) return <SafeAreaView style={styles.splashScreen}>
+    <ExpoStatusBar style="light"/>
+    <View style={styles.splashCenter}>
+      <Animated.View style={[styles.splashLogo,{transform:[{rotate:splashAnim.interpolate({inputRange:[0,1],outputRange:['0deg','360deg']})}]}]}>
+        <Text style={styles.splashLogoText}>DX</Text>
+      </Animated.View>
+      <Text style={styles.splashTitle}>DUBAI <Text style={{color:GOLD}}>EXCHANGE</Text></Text>
+      <Text style={styles.splashSubtitle}>Move money with confidence.</Text>
+    </View>
+  </SafeAreaView>;
+
   if (!session) return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/><KeyboardAvoidingView behavior={Platform.OS==='ios'?'padding':undefined} style={styles.authWrap}>
     <View style={styles.brandMark}><Text style={styles.brandText}>DX</Text></View>
     <Text style={styles.brandTitle}>DUBAI <Text style={{color:GOLD}}>EXCHANGE</Text></Text>
@@ -467,7 +503,14 @@ function Empty({text}) { return <View style={styles.empty}><Text style={styles.e
 
 const styles = StyleSheet.create({
   detailBackdrop:{flex:1,backgroundColor:'#0009',justifyContent:'flex-end'},detailSheet:{maxHeight:'92%',backgroundColor:'#fff',borderTopLeftRadius:24,borderTopRightRadius:24,padding:20},detailHeader:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',marginBottom:16},detailTitle:{fontSize:19,fontWeight:'900',color:NAVY},detailClose:{width:36,height:36,borderRadius:18,backgroundColor:'#F1F2EF',alignItems:'center',justifyContent:'center'},detailStatus:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',padding:13,backgroundColor:'#F7F4EC',borderRadius:12,marginBottom:12},detailSection:{fontSize:10,fontWeight:'900',letterSpacing:1.2,color:'#A07B3C',marginTop:18,marginBottom:7},detailLine:{paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#ECEEEA'},detailLabel:{fontSize:10,color:MUTED,fontWeight:'800',marginBottom:4},detailValue:{fontSize:13,color:NAVY,fontWeight:'800'},detailHint:{fontSize:11,color:MUTED,lineHeight:17,marginTop:14,marginBottom:4},
-  safe:{flex:1,backgroundColor:NAVY},authWrap:{flex:1,justifyContent:'center',padding:22,backgroundColor:NAVY},
+  safe:{flex:1,backgroundColor:NAVY},
+  splashScreen:{flex:1,backgroundColor:NAVY,alignItems:'center',justifyContent:'center'},
+  splashCenter:{alignItems:'center',justifyContent:'center'},
+  splashLogo:{width:112,height:112,borderRadius:32,backgroundColor:'#1D2B27',borderWidth:2,borderColor:GOLD,alignItems:'center',justifyContent:'center',shadowColor:GOLD,shadowOpacity:.28,shadowRadius:18,shadowOffset:{width:0,height:0},elevation:8},
+  splashLogoText:{color:GOLD,fontSize:42,fontWeight:'900',letterSpacing:-2},
+  splashTitle:{textAlign:'center',color:'#fff',fontSize:21,fontWeight:'900',letterSpacing:1.4,marginTop:24},
+  splashSubtitle:{textAlign:'center',color:'#AEB8B3',fontSize:12,marginTop:9,letterSpacing:.3},
+  authWrap:{flex:1,justifyContent:'center',padding:22,backgroundColor:NAVY},
   brandMark:{width:56,height:56,borderRadius:18,backgroundColor:'#1D2B27',borderWidth:1,borderColor:GOLD,alignItems:'center',justifyContent:'center',alignSelf:'center'},
   brandText:{color:GOLD,fontSize:22,fontWeight:'900'},brandTitle:{textAlign:'center',color:'#fff',fontSize:22,fontWeight:'900',letterSpacing:1,marginTop:14},
   authSub:{textAlign:'center',color:'#AEB8B3',marginTop:8},authFoot:{textAlign:'center',color:'#82908A',fontSize:11,lineHeight:17,marginTop:22},
