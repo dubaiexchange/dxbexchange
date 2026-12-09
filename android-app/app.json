@@ -28,6 +28,10 @@
     },
     "updates": {
       "fallbackToCacheTimeout": 0
+    },
+    "ios": {
+      "bundleIdentifier": "com.dubaiexchange.mobile",
+      "supportsTablet": true
     }
   }
 }
