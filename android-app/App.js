@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, Linking, Modal, KeyboardAvoidingView, Platform, Pressable, RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { supabase } from './src/lib/supabase';
 
@@ -193,18 +194,44 @@ export default function App() {
 
   const uploadKyc = async () => {
     if (!kycDocument) { Alert.alert('Document required','Choose your Emirates ID or passport file.'); return; }
-    const ext = (kycDocument.name || 'document.pdf').split('.').pop().toLowerCase();
-    const path = session.user.id + '/' + Date.now() + '.' + ext;
-    const raw = await fetch(kycDocument.uri);
-    const blob = await raw.blob();
-    const up = await supabase.storage.from('customer-kyc').upload(path,blob,{contentType:kycDocument.mimeType || 'application/octet-stream',upsert:false});
-    if (up.error) { Alert.alert('Upload failed',up.error.message); return; }
-    const {error} = await supabase.from('kyc_submissions').insert({
-      user_id:session.user.id,full_name:kycName,date_of_birth:kycDob,nationality:kycNationality,
-      residential_address:kycAddress,id_type:'emirates_id',id_number:kycId,document_path:path,status:'pending'
-    });
-    if (error) Alert.alert('KYC submission failed',error.message);
-    else { Alert.alert('Submitted','Your KYC is waiting for administrator review.'); loadData(); }
+    if (!session?.user?.id) { Alert.alert('Login required','Please log in again before uploading your document.'); return; }
+    setAuthBusy(true);
+    try {
+      const fileName = kycDocument.name || 'identity-document';
+      const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : 'jpg';
+      const mimeType = kycDocument.mimeType || (ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : 'image/jpeg');
+      if (!['image/jpeg','image/png','application/pdf'].includes(mimeType)) {
+        Alert.alert('Unsupported document','Please upload a JPG, PNG or PDF document.');
+        return;
+      }
+      const localFile = new File(kycDocument.uri);
+      const bytes = await localFile.bytes();
+      if (!bytes || bytes.byteLength === 0) throw new Error('The selected document is empty or cannot be read.');
+      if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('The document must be smaller than 10 MB.');
+      const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const path = session.user.id + '/' + Date.now() + '.' + ext;
+      const { error: uploadError } = await supabase.storage.from('customer-kyc').upload(path, body, {
+        contentType: mimeType,
+        upsert: false,
+        cacheControl: '3600'
+      });
+      if (uploadError) throw uploadError;
+      const { error } = await supabase.from('kyc_submissions').insert({
+        user_id:session.user.id,full_name:kycName,date_of_birth:kycDob,nationality:kycNationality,
+        residential_address:kycAddress,id_type:'emirates_id',id_number:kycId,document_path:path,status:'pending'
+      });
+      if (error) {
+        await supabase.storage.from('customer-kyc').remove([path]);
+        throw error;
+      }
+      Alert.alert('Submitted','Your KYC document was uploaded successfully and is waiting for administrator review.');
+      setKycDocument(null);
+      await loadData();
+    } catch (error) {
+      Alert.alert('KYC upload failed', error?.message || 'The document could not be uploaded. Check your connection and try again.');
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const addBeneficiary = async () => {
