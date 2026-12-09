@@ -6,7 +6,6 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "dxbexchange",
-    "icon": "./assets/icon.jpg",
     "splash": {
       "backgroundColor": "#101a18",
       "resizeMode": "contain"
@@ -15,7 +14,6 @@
       "package": "com.dubaiexchange.mobile",
       "versionCode": 1,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.jpg",
         "backgroundColor": "#101a18"
       }
     },
