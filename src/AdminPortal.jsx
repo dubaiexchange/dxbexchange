@@ -14,16 +14,15 @@ export default function AdminPortal({user,onBack,onSignOut}){
  const load=async()=>{
   if(!supabase)return;
   setBusy(true);setMessage('');
-  const t=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false});
-  if(t.error){setMessage(t.error.message);setBusy(false);return;}
-  const list=t.data||[];setRows(list);
+  // Load wallet deposits independently so a transfer-queue error cannot hide customer deposits.
   const fr=await supabase.from('fund_requests').select('*').order('created_at',{ascending:false});
-  if(fr.error){setMessage('Transfers loaded, but deposits could not be loaded: '+fr.error.message);}
-  const funds=fr.data||[];setFundRequests(funds);
-  const fundIds=[...new Set(funds.map(x=>x.user_id))];
-  const fp=fundIds.length?await supabase.from('profiles').select('*').in('id',fundIds):{data:[]};
-  if(fp.error){setMessage('Deposit customer details unavailable: '+fp.error.message);}
-  setFundProfiles(Object.fromEntries((fp.data||[]).map(x=>[x.id,x])));
+  if(fr.error){setFundRequests([]);setMessage('Deposits could not be loaded: '+fr.error.message);}
+  else {setFundRequests(fr.data||[]);}
+  // Customer profile rows are private to their owners under current RLS; deposit visibility must not depend on this lookup.
+  setFundProfiles({});
+  const t=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false});
+  if(t.error){setRows([]);setMessage('Deposits loaded. Transfer queue error: '+t.error.message);setBusy(false);return;}
+  const list=t.data||[];setRows(list);
   const ids=[...new Set(list.map(x=>x.user_id))];
   const beneIds=[...new Set(list.map(x=>x.beneficiary_id).filter(Boolean))];
   const [p,b,w,c,m,k]=await Promise.all([
