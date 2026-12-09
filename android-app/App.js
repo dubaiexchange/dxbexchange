@@ -21,7 +21,7 @@ const CURRENCIES = [
   { country:'Uganda', code:'UGX', flag:'🇺🇬' },
   { country:'Ghana', code:'GHS', flag:'🇬🇭' },
   { country:'Kenya', code:'KES', flag:'🇰🇪' },
-  { country:'China', code:'CNY', flag:'🇨🇳' },
+  { country:'Morocco', code:'MAD', flag:'🇲🇦' },
 ];
 
 function Button({ title, onPress, secondary=false, disabled=false }) {
@@ -168,19 +168,21 @@ export default function App() {
 
   const rate = rates.find(x=>x.to_currency === (CURRENCIES.find(c=>c.country===selectedCountry)?.code));
   const amountNum = Math.max(0,Number(sendAmount)||0);
-  const fee = amountNum >= 200 && amountNum < 1000 ? 10 : 0;
-  const receive = rate ? amountNum * Number(rate.rate) : 0;
+  const fee = amountNum >= 200 && amountNum < 800 ? 10 : 0;
+  const promoEligible = amountNum >= 800 && amountNum <= 5000 && ['INR','PKR'].includes(rate?.to_currency);
+  const effectiveRate = rate ? Number(rate.rate) + (promoEligible ? 1 : 0) : 0;
+  const receive = rate ? amountNum * effectiveRate : 0;
 
   const submitTransfer = async () => {
     if (kyc?.status !== 'approved') { Alert.alert('KYC required','Your identity verification must be approved before creating a transfer.'); return; }
     if (!selectedBeneficiary) { Alert.alert('Choose beneficiary','Select a saved beneficiary first.'); return; }
-    if (amountNum < 200) { Alert.alert('Minimum transfer','The minimum transfer amount is AED 200.'); return; }
+    if (amountNum < 200 || amountNum > 5000) { Alert.alert('Transfer limit','Transfers must be between AED 200 and AED 5,000.'); return; }
     if (!rate) { Alert.alert('Rate unavailable','There is no active approved rate for this currency. Please contact support.'); return; }
     const bene = beneficiaries.find(x=>x.id===selectedBeneficiary);
     if (!bene || bene.country !== selectedCountry) { Alert.alert('Beneficiary mismatch','Select a beneficiary in the selected destination country.'); return; }
     const {data,error} = await supabase.from('remittance_transfers').insert({
       user_id:session.user.id,beneficiary_id:bene.id,send_amount:amountNum,send_currency:'AED',
-      receive_amount:receive,receive_currency:rate.to_currency,exchange_rate:Number(rate.rate),
+      receive_amount:receive,receive_currency:rate.to_currency,exchange_rate:effectiveRate,
       fee,service_fee:fee > 0 ? 9.52 : 0,vat_amount:fee > 0 ? 0.48 : 0,total_debit:amountNum+fee,
       status:'pending',payment_method:'wallet'
     }).select('reference').single();
@@ -190,7 +192,7 @@ export default function App() {
 
   const submitFunds = async () => {
     const n = Number(fundAmount);
-    if (!Number.isFinite(n) || n <= 0) { Alert.alert('Invalid amount','Enter a valid deposit amount.'); return; }
+    if (!Number.isFinite(n) || n < 200 || n > 5000) { Alert.alert('Deposit limit','Deposits must be between AED 200 and AED 5,000.'); return; }
     const {data,error} = await supabase.from('fund_requests').insert({
       user_id:session.user.id,amount:n,currency:'AED',funding_method:fundMethod,
       reference_note:fundReference.trim() || null
@@ -265,7 +267,7 @@ export default function App() {
       {tab==='Wallet' && <>
         <Heading eyebrow="YOUR MONEY" title="Wallet & deposits" subtitle="Review your balance and submit a deposit for manual verification."/>
         <View style={styles.heroCard}><Text style={styles.eyebrow}>WALLET BALANCE</Text><Text style={styles.heroBalance}>AED {Number(wallet?.balance || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text><Text style={styles.heroCaption}>Available wallet balance</Text></View>
-        <Card><Text style={styles.cardTitle}>Add funds request</Text><Field label="Amount (AED)" value={fundAmount} onChangeText={setFundAmount} keyboardType="decimal-pad"/><Text style={styles.label}>PAYMENT METHOD</Text><View style={styles.countryGrid}>{[['bank_transfer','Bank transfer'],['cash_deposit','Cash deposit'],['other','Other']].map(([v,l])=><Pressable key={v} onPress={()=>setFundMethod(v)} style={[styles.countryPill,fundMethod===v && styles.countryPillActive]}><Text>{l}</Text></Pressable>)}</View><Field label="Payment reference (optional)" value={fundReference} onChangeText={setFundReference}/><Button title="Submit deposit request" onPress={submitFunds}/><Text style={styles.disclaimer}>Do not send money to an unverified account. Funds are not credited until an administrator checks your payment.</Text></Card>
+        <Card><Text style={styles.cardTitle}>Add funds request</Text><Field label="Amount (AED)" value={fundAmount} onChangeText={setFundAmount} keyboardType="decimal-pad"/><Text style={styles.label}>PAYMENT METHOD</Text><View style={styles.countryGrid}>{[['botim_pay','BOTIM PAY'],['enbd_cash','Emirates NBD Bank Cash Deposit'],['eib_cash','Emirates Islamic Bank Cash Deposit'],['adib_cash','ADIB Cash Deposit'],['adcb_cash','ADCB Cash Deposit'],['mbank_fab_cash','MBank Cash Deposit via FAB ATM'],['botim_p2p','BOTIM P2P'],['tabby_cash_p2p','TABBY CASH P2P']].map(([v,l])=><Pressable key={v} onPress={()=>setFundMethod(v)} style={[styles.countryPill,fundMethod===v && styles.countryPillActive]}><Text>{l}</Text></Pressable>)}</View><Field label="Payment reference (optional)" value={fundReference} onChangeText={setFundReference}/><Button title="Submit deposit request" onPress={submitFunds}/><Text style={styles.disclaimer}>Do not send money to an unverified account. Funds are not credited until an administrator checks your payment.</Text></Card>
         <Heading eyebrow="DEPOSIT TRACKING" title="Your deposit requests"/>{fundRequests.length ? fundRequests.map(f=><View key={f.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>AED {Number(f.amount).toFixed(2)}</Text><Text style={styles.rowSub}>{f.reference_code} · {new Date(f.created_at).toLocaleDateString()}</Text></View><StatusPill status={f.status}/></View>) : <Empty text="No deposit requests yet."/>}
         <Heading eyebrow="WALLET LEDGER" title="Recent wallet history"/>{walletHistory.length ? walletHistory.map(x=><View key={x.id} style={styles.listRow}><View style={{flex:1}}><Text style={styles.rowTitle}>{x.description || x.transaction_type}</Text><Text style={styles.rowSub}>{x.reference_code || '—'} · {new Date(x.created_at).toLocaleDateString()}</Text></View><Text style={[styles.ledgerAmount,{color:x.transaction_type==='credit'?'#247A55':'#A94D42'}]}>{x.transaction_type==='credit'?'+':'−'} AED {Number(x.amount).toFixed(2)}</Text></View>) : <Empty text="Wallet entries will appear here."/>}
       </>}
