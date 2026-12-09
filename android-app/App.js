@@ -53,6 +53,10 @@ export default function App() {
   const [fundRequests,setFundRequests] = useState([]);
   const [isAdmin,setIsAdmin] = useState(false);
   const [adminFunds,setAdminFunds] = useState([]);
+  const [adminTransfers,setAdminTransfers] = useState([]);
+  const [payoutRefs,setPayoutRefs] = useState({});
+  const [payoutEvidence,setPayoutEvidence] = useState({});
+  const [payoutChannels,setPayoutChannels] = useState({});
   const [rates,setRates] = useState([]);
   const [tickerRates,setTickerRates] = useState({});
   const [tickerUpdatedAt,setTickerUpdatedAt] = useState(null);
@@ -139,7 +143,27 @@ export default function App() {
     if (error) { setMessage('Admin deposits: '+error.message); return; }
     setAdminFunds(data||[]);
   };
-  useEffect(()=>{ if(isAdmin) loadAdminFunds(); },[isAdmin]);
+  useEffect(()=>{ if(isAdmin) { loadAdminFunds(); loadAdminTransfers(); } },[isAdmin]);
+  const loadAdminTransfers = async () => {
+    if (!isAdmin) return;
+    const {data,error}=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false}).limit(100);
+    if(error){setMessage('Admin transfers: '+error.message);return;}
+    setAdminTransfers(data||[]);
+  };
+  const updateAdminTransfer = async (item,status) => {
+    Alert.alert('Update transfer',`Change ${item.reference} to ${status.replaceAll('_',' ')}?`,[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
+      const {error}=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:item.id,p_status:status,p_admin_notes:'Updated from authorised admin mobile mode.'});
+      if(error){Alert.alert('Update failed',error.message);return;} await loadAdminTransfers();
+    }}]);
+  };
+  const confirmAdminPayout = async item => {
+    const reference=(payoutRefs[item.id]||'').trim(); const evidence=(payoutEvidence[item.id]||'').trim();
+    if(reference.length<4||evidence.length<5){Alert.alert('Payout evidence required','Enter the actual bank/payout reference and evidence note after sending funds through your authorised payout channel.');return;}
+    Alert.alert('Confirm beneficiary payout',`Confirm that ${Number(item.receive_amount).toLocaleString()} ${item.receive_currency} was actually delivered to the beneficiary?`,[{text:'Cancel',style:'cancel'},{text:'Confirm paid',onPress:async()=>{
+      const {error}=await supabase.rpc('admin_confirm_manual_payout',{p_transfer_id:item.id,p_payout_channel:payoutChannels[item.id]||'bank_transfer',p_payout_reference:reference,p_evidence_note:evidence});
+      if(error){Alert.alert('Payout confirmation failed',error.message);return;} Alert.alert('Recorded','Manual payout confirmation recorded.'); await loadAdminTransfers();
+    }}]);
+  };
   const reviewFund = async (request,status) => {
     if (!isAdmin) return;
     if (status==='accepted') { Alert.alert('Verify payment','Only approve after independently confirming the customer payment.',[{text:'Cancel',style:'cancel'},{text:'Confirm & credit',onPress:async()=>{ await processFundReview(request,status); }}]); return; }
@@ -256,6 +280,23 @@ export default function App() {
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);loadData();}} tintColor={GOLD}/>}>
       {tab==='Admin' && isAdmin && <>
         <Heading eyebrow="ADMINISTRATION" title="Customer deposits" subtitle="Review wallet top-up requests submitted from customer accounts."/>
+        <Heading eyebrow="REMITTANCE OPERATIONS" title="Transfer queue" subtitle="Review customer transfers and record verified manual payouts."/>
+        <Button title="Refresh transfers" secondary onPress={loadAdminTransfers}/>
+        {adminTransfers.length===0?<Empty text="No transfers found."/>:adminTransfers.map(item=><Card key={item.id}>
+          <View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference}</Text><StatusPill status={item.status}/></View>
+          <Text style={styles.rowSub}>{new Date(item.created_at).toLocaleString()} · Customer {item.user_id}</Text>
+          <View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.send_amount).toFixed(2)}</Text><Text style={styles.transferReceive}>{Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text></View>
+          <Text style={styles.body}>Beneficiary ID: {item.beneficiary_id}</Text><Text style={styles.body}>Rate: 1 AED = {item.exchange_rate} {item.receive_currency} · Fee AED {Number(item.fee||0).toFixed(2)}</Text>
+          {['pending','under_review'].includes(item.status)&&<Button title="Move to processing" onPress={()=>updateAdminTransfer(item,'processing')}/>}
+          {['pending','under_review','processing'].includes(item.status)&&<>
+            <Text style={styles.label}>PAYOUT CHANNEL</Text><View style={styles.countryGrid}>{[['bank_transfer','Bank transfer'],['cash_payout','Cash payout'],['wallet_payout','Wallet payout'],['other_manual','Other manual']].map(([v,l])=><Pressable key={v} onPress={()=>setPayoutChannels(p=>({...p,[item.id]:v}))} style={[styles.countryPill,(payoutChannels[item.id]||'bank_transfer')===v&&styles.countryPillActive]}><Text>{l}</Text></Pressable>)}</View>
+            <Field label="Actual payout reference / UTR" value={payoutRefs[item.id]||''} onChangeText={v=>setPayoutRefs(p=>({...p,[item.id]:v}))}/>
+            <Field label="Payout evidence note" value={payoutEvidence[item.id]||''} onChangeText={v=>setPayoutEvidence(p=>({...p,[item.id]:v}))} multiline/>
+            <Button title="Confirm payout delivered" onPress={()=>confirmAdminPayout(item)}/>
+            <Button title="Reject & release wallet hold" secondary onPress={()=>updateAdminTransfer(item,'rejected')}/>
+            <Button title="Cancel & release wallet hold" secondary onPress={()=>updateAdminTransfer(item,'cancelled')}/>
+          </>}
+        </Card>)}
         <Button title="Refresh deposit requests" secondary onPress={loadAdminFunds}/>
         {adminFunds.length===0?<Empty text="No deposit requests found."/>:adminFunds.map(item=><Card key={item.id}>
           <View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference_code||item.id}</Text><StatusPill status={item.status}/></View>
