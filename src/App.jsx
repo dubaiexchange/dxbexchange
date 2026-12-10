@@ -54,7 +54,13 @@ function App() {
   const [formMessage, setFormMessage] = useState('');
   const [kycForm, setKycForm] = useState({ full_name:'', date_of_birth:'', nationality:'', residential_address:'', id_type:'emirates_id', id_number:'' });
   const [kycFile, setKycFile] = useState(null);
-  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' });
+  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank_transfer', branch_name:'', routing_code:'' });
+  const [emergencyAedSettings,setEmergencyAedSettings]=useState(null);
+  const [emergencyAedAccounts,setEmergencyAedAccounts]=useState([]);
+  const [emergencyAedOrders,setEmergencyAedOrders]=useState([]);
+  const [emergencyInrAmount,setEmergencyInrAmount]=useState('');
+  const [emergencyAccountId,setEmergencyAccountId]=useState('');
+  const [emergencyPaymentRefs,setEmergencyPaymentRefs]=useState({});
   const [fundForm, setFundForm] = useState({ amount:'', funding_method:'botim_pay', reference_note:'' });
   const [fundProof, setFundProof] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -108,7 +114,7 @@ function App() {
       setIsAdmin(false);
     }
 
-    const [kyc, bene, funds, notices, complaints, serviceRequests] = await Promise.all([
+    const [kyc, bene, funds, notices, complaints, serviceRequests, emergencySettings, emergencyAccounts, emergencyOrders] = await Promise.all([
       supabase.from('kyc_submissions').select('*').eq('user_id', user.id).maybeSingle(),
       supabase.from('beneficiaries').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
       supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
@@ -123,6 +129,7 @@ function App() {
     setCustomerNotifications(notices.data || []);
     setSupportComplaints(complaints.data || []);
     setTransferServiceRequests(serviceRequests.data || []);
+     setEmergencyAedSettings(emergencySettings.data||null);setEmergencyAedAccounts(emergencyAccounts.data||[]);setEmergencyAedOrders(emergencyOrders.data||[]);
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
     await loadTransferData(user);
     return { isAdmin: false, kycStatus: kyc.data?.status || null };
@@ -235,7 +242,7 @@ function App() {
     setBusy(true); setFormMessage('');
     const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm });
     if (error) setFormMessage(error.message);
-    else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' }); await loadCustomerData(currentUser); }
+    else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank_transfer', branch_name:'', routing_code:'' }); await loadCustomerData(currentUser); }
     setBusy(false);
   };
   const submitCustomerTransfer = async (e) => {
@@ -498,6 +505,19 @@ function App() {
             <button className="gold-btn" disabled={busy || !beneficiaries.length || !transferForm.beneficiary_id || !transferRates.some(r=>r.to_currency===beneficiaryDirectory[beneficiaries.find(b=>b.id===transferForm.beneficiary_id)?.country]?.currency)}>{busy?'Submitting…':'Review and submit transfer'} <ArrowRight size={16}/></button>
           </form>
         </section>
+        {kycRecord?.status==='approved'&&['india','indian'].includes(String(kycRecord?.nationality||'').trim().toLowerCase())&&<section className="portal-card" id="emergency-aed-orders">
+          <div className="portal-card-heading"><div><div className="eyebrow">SPECIAL UAE EMERGENCY SERVICE</div><h2>Buy AED with INR</h2></div><span className="status-pill">{emergencyAedSettings?.is_enabled?'Available':'Currently unavailable'}</span></div>
+          <p className="portal-intro-copy">For Indian-nationality customers with approved KYC. The admin-set price is locked when you create an order. Pay INR to one of the listed Dubai Exchange accounts; AED is delivered after payment verification.</p>
+          {emergencyAedSettings?.is_enabled&&<form className="portal-form" onSubmit={submitEmergencyAedOrder}>
+            <div className="portal-note"><b>Admin fixed price</b><br/>1 AED = ₹{Number(emergencyAedSettings.price_inr_per_aed).toLocaleString('en-IN',{maximumFractionDigits:4})}</div>
+            <label>Amount to pay (INR)<input required type="number" min="1" step="0.01" value={emergencyInrAmount} onChange={e=>setEmergencyInrAmount(e.target.value)}/></label>
+            <div className="portal-note">Estimated AED: {Number(emergencyInrAmount)>0?(Number(emergencyInrAmount)/Number(emergencyAedSettings.price_inr_per_aed)).toFixed(2):'—'}</div>
+            <label>Choose Dubai Exchange INR receiving account<select required value={emergencyAccountId} onChange={e=>setEmergencyAccountId(e.target.value)}><option value="">Select bank account</option>{emergencyAedAccounts.map(a=><option key={a.id} value={a.id}>{a.bank_name} · {a.account_number}</option>)}</select></label>
+            {emergencyAedAccounts.filter(a=>a.id===emergencyAccountId).map(a=><div className="portal-note" key={a.id}><b>{a.bank_name}</b><br/>Account holder: {a.account_holder_name}<br/>Account number: {a.account_number}<br/>IFSC: {a.ifsc_code||'—'}<br/>UPI: {a.upi_id||'—'}<br/>{a.instructions||''}</div>)}
+            <button className="gold-btn" disabled={busy||!emergencyAedAccounts.length}>Create AED buy order <ArrowRight size={16}/></button>
+          </form>}
+          <div className="saved-list"><h3>Your emergency AED orders</h3>{emergencyAedOrders.length?emergencyAedOrders.map(o=>{const a=emergencyAedAccounts.find(x=>x.id===o.collection_account_id);return <div className="saved-row" key={o.id}><span><b>{o.reference}</b><small>INR {Number(o.inr_amount).toLocaleString('en-IN')} at {o.price_inr_per_aed} = AED {Number(o.aed_amount).toFixed(2)}</small><small>Status: {String(o.status).replaceAll('_',' ')}</small>{a&&<small>Pay to: {a.bank_name} · {a.account_holder_name} · {a.account_number}</small>}{o.status==='awaiting_payment'&&<><input placeholder="UPI / bank transfer reference" value={emergencyPaymentRefs[o.id]||''} onChange={e=>setEmergencyPaymentRefs(v=>({...v,[o.id]:e.target.value}))}/><button type="button" className="outline-btn" onClick={()=>submitEmergencyPayment(o)} disabled={busy}>I have paid INR</button></>}</span></div>}) : <p>No emergency AED orders yet.</p>}</div>
+        </section>}
         <section className="portal-card" id="customer-payouts">
           <div className="portal-card-heading"><div><div className="eyebrow">PAYOUT STATUS</div><h2>Transfers and beneficiary payouts</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
           {transferHistory.length ? transferHistory.map(t=>{const b=beneficiaries.find(x=>x.id===t.beneficiary_id);return <div className="saved-row" key={t.id}><span><b>{t.reference}</b><small>{b?.full_name||'Beneficiary'} · {b?.country||t.receive_currency} · {new Date(t.created_at).toLocaleString()}</small><small>Send AED {Number(t.send_amount).toFixed(2)} · Payout {Number(t.receive_amount).toLocaleString('en-US',{maximumFractionDigits:2})} {t.receive_currency}</small></span><span><b className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</b></span></div>}) : <div className="portal-status-copy"><p>No payout requests yet. Submit a transfer to start a beneficiary payout.</p></div>}
