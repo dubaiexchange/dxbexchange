@@ -215,8 +215,18 @@ function App() {
         if (error) throw error;
         setCurrentUser(data.user);
         setModal('');
-        const access = await loadCustomerData(data.user);
-        if (!access?.isAdmin) setPage('account');
+        // Navigate as soon as Supabase confirms the credentials. Loading the
+        // customer's profile and dashboard data must not make the login button
+        // appear unresponsive while multiple database queries are running.
+        setPage('account');
+        setFormMessage('Signed in. Loading your account…');
+        try {
+          const access = await loadCustomerData(data.user);
+          if (access?.isAdmin) return;
+          setFormMessage('');
+        } catch (loadError) {
+          setFormMessage('You are signed in, but your account data could not be loaded. Please refresh and try again. ' + (loadError.message || ''));
+        }
       }
     } catch (error) {
       setAuthMessage(error.message || 'Unable to authenticate. Please try again.');
