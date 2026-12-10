@@ -251,7 +251,12 @@ function App() {
   };
   const submitCustomerTransfer = async (e) => {
     e.preventDefault();
-    const requestedAmount = Number(transferForm.send_amount);
+    const rawSendAmount = String(transferForm.send_amount ?? '').replace(/,/g, '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(rawSendAmount)) {
+      setFormMessage('Enter a valid transfer amount using up to 2 decimal places.');
+      return;
+    }
+    const requestedAmount = Number(rawSendAmount);
     if (!Number.isFinite(requestedAmount) || requestedAmount < 200 || requestedAmount > 5000) {
       setFormMessage('Send amount must be between AED 200 and AED 5,000.');
       return;
@@ -275,6 +280,10 @@ function App() {
     if (!confirmation) return;
     setBusy(true); setFormMessage('');
     try {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || authData.user?.id !== currentUser.id) {
+        throw new Error('Your sign-in session has expired. Please sign in again before submitting the transfer.');
+      }
       const { data, error } = await supabase.rpc('customer_submit_remittance_transfer', {
         p_beneficiary_id: beneficiary.id,
         p_send_amount: sendAmount,
@@ -518,7 +527,7 @@ function App() {
           <form className="portal-form" onSubmit={submitCustomerTransfer}>
             <div className="portal-grid">
               <label className="wide-field">Saved beneficiary<select required value={transferForm.beneficiary_id} onChange={e=>setTransferForm({...transferForm,beneficiary_id:e.target.value})}><option value="">Select recipient</option>{beneficiaries.map(b=><option key={b.id} value={b.id}>{b.full_name} · {b.country} · {beneficiaryDirectory[b.country]?.currency || '—'}</option>)}</select></label>
-              <label>Send amount (AED · 200–5,000)<input required type="number" min="200" max="5000" step="0.01" value={transferForm.send_amount} onChange={e=>setTransferForm({...transferForm,send_amount:e.target.value})}/></label>
+              <label>Send amount (AED · 200–5,000)<input required type="text" inputMode="decimal" autoComplete="off" placeholder="e.g. 500" value={transferForm.send_amount} onChange={e=>{const value=e.target.value.replace(/,/g,'');if(value===''||/^\d{0,5}(\.\d{0,2})?$/.test(value))setTransferForm({...transferForm,send_amount:value});}}/></label>
             </div>
             {(() => { const b=beneficiaries.find(item=>item.id===transferForm.beneficiary_id); const curr=b?beneficiaryDirectory[b.country]?.currency:null; const row=transferRates.find(item=>item.to_currency===curr); const requested=Number(transferForm.send_amount); const amt=Number.isFinite(requested)?requested:0; const bal=Number(walletBalance||0); const cap=Math.min(5000,bal>=800?bal:Math.max(0,bal-10)); const promo=amt>=800&&['INR','PKR'].includes(curr); const rate=row?Number(row.rate)+(promo?1:0):null; const fee=amt>=200&&amt<800?10:0; const debit=amt+fee; return <div className="portal-note">Available wallet: AED {bal.toFixed(2)} · Maximum send: AED {cap.toFixed(2)} · Send limits: AED 200–5,000 · AED 10 fee on AED 200–799; no fee on AED 800–5,000.<br/>{curr && row && Number.isFinite(rate) ? <>Live reference rate: 1 AED = {rate.toLocaleString('en-US',{maximumSignificantDigits:8})} {curr}<br/>Recipient gets: {(amt*rate).toLocaleString('en-US',{maximumFractionDigits:2})} {curr}<br/>Fee incl. VAT: AED {fee.toFixed(2)} · Total wallet deduction: AED {debit.toFixed(2)}</> : 'A verified active payout rate for the selected beneficiary currency is required before transfer submission.'}</div>; })()}
             <button className="gold-btn" disabled={busy || !beneficiaries.length || !transferForm.beneficiary_id || !transferRates.some(r=>r.to_currency===beneficiaryDirectory[beneficiaries.find(b=>b.id===transferForm.beneficiary_id)?.country]?.currency)}>{busy?'Submitting…':'Review and submit transfer'} <ArrowRight size={16}/></button>
