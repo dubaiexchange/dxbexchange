@@ -155,7 +155,7 @@ export default function App() {
         supabase.from('fund_requests').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(20),
         supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency'),
         supabase.from('admin_users').select('user_id').eq('user_id',uid).maybeSingle(),
-        supabase.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(50),
+        supabase.from('app_notifications').select('*').eq('recipient_user_id',uid).order('created_at',{ascending:false}).limit(50),
         supabase.from('fx_rates_test').select('*').eq('from_currency','AED').eq('is_test',true).order('to_currency')
       ]);
       const error = [p,w,k,b,t,wh,f,r,tr].find(x=>x.error);
@@ -515,6 +515,7 @@ export default function App() {
         {selectedTransfer&&<ScrollView showsVerticalScrollIndicator={false}>
           <View style={styles.detailStatus}><Text style={styles.detailLabel}>CURRENT STATUS</Text><StatusPill status={selectedTransfer.status}/></View>
           <DetailLine label="Date submitted" value={selectedTransfer.created_at?new Date(selectedTransfer.created_at).toLocaleString():'—'}/>
+          <DetailLine label="Expected completion" value="Within 4 hours maximum after successful verification."/>
           <DetailLine label="You sent" value={'AED '+Number(selectedTransfer.send_amount||0).toFixed(2)}/>
           <DetailLine label="Recipient receives" value={Number(selectedTransfer.receive_amount||0).toLocaleString()+' '+(selectedTransfer.receive_currency||'')}/>
           <DetailLine label="Exchange rate" value={'1 AED = '+Number(selectedTransfer.exchange_rate||0).toLocaleString()+' '+(selectedTransfer.receive_currency||'')}/>
@@ -530,7 +531,7 @@ export default function App() {
           <DetailLine label="Payment method" value={selectedTransfer.payment_method||'—'}/>
           <DetailLine label="Last updated" value={selectedTransfer.updated_at?new Date(selectedTransfer.updated_at).toLocaleString():'—'}/>
           <DetailLine label="Admin notes" value={selectedTransfer.admin_notes||selectedTransfer.review_notes||'No update provided'}/>
-          <Text style={styles.detailHint}>Status and payout reference are refreshed when operations records a decision or settlement.</Text>
+          <Text style={styles.detailHint}>The expected processing time is up to 4 hours after successful verification. Actual completion depends on compliance checks and payout-partner processing. Status and payout reference are refreshed when operations records a decision or settlement.</Text>
           <Button title="Close details" secondary onPress={()=>setSelectedTransfer(null)}/>
         </ScrollView>}
       </View></View>
