@@ -56,7 +56,7 @@ function App() {
   const [kycForm, setKycForm] = useState({ full_name:'', date_of_birth:'', nationality:'', residential_address:'', id_type:'emirates_id', id_number:'' });
   const [kycFile, setKycFile] = useState(null);
   const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' });
-  const [fundForm, setFundForm] = useState({ amount:'', funding_method:'bank_transfer', reference_note:'' });
+  const [fundForm, setFundForm] = useState({ amount:'', funding_method:'botim_pay', reference_note:'' });
   const [fundProof, setFundProof] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminKyc, setAdminKyc] = useState([]);
