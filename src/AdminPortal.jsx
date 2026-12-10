@@ -154,7 +154,6 @@ export default function AdminPortal({user,onBack,onSignOut}){
    <div className="dx-fx-form"><label>Destination currency<select value={fxCurrency} onChange={e=>{setFxCurrency(e.target.value);const row=fxRates.find(x=>x.to_currency===e.target.value);setFxValue(row?.rate??'');}}>{payoutCurrencies.map(([country,code])=><option key={code} value={code}>{country} · {code}</option>)}</select></label><label>Rate (1 AED =)<input type="number" min="0.000001" step="0.000001" value={fxValue} onChange={e=>setFxValue(e.target.value)} placeholder="Enter approved rate"/></label><button disabled={fxBusy||!fxValue||Number(fxValue)<=0} onClick={saveFxRate}>{fxBusy?'Saving…':'Save payout rate'}</button></div>
    <div className="dx-fx-list">{payoutCurrencies.map(([country,code])=>{const row=fxRates.find(x=>x.to_currency===code&&x.is_active);return <button key={code} className={fxCurrency===code?'active':''} onClick={()=>{setFxCurrency(code);setFxValue(row?.rate??'');}}><span>{country} · {code}</span><b>{row?Number(row.rate).toLocaleString('en-US',{maximumSignificantDigits:10}):'Not set'}</b><small>{row?'Updated '+date(row.updated_at):'No active rate'}</small></button>})}</div>
    <small className="dx-hint">Use the rate approved by your treasury / payout partner, not an unverified indicative market rate. Changes affect new transfer quotes; existing transfers keep their recorded rate.</small>
-  </section>
   </section>}
   {activeSection==='deposits'&&<section className="dx-queue dx-deposit-queue" style={{marginBottom:22}}>
    <div className="dx-queue-head"><div><h2>Customer deposits</h2><p>Pending wallet top-ups submitted from the mobile app.</p></div><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></div>
@@ -168,7 +167,6 @@ export default function AdminPortal({user,onBack,onSignOut}){
     </div>}</div>
    </div>)}
    <small className="dx-hint">Only approve after independently confirming the payment. Approval credits the verified amount once through the protected database function.</small>
-  </section>
   </section>}
   {activeSection==='kyc'&&<section className="dx-queue">
    <div className="dx-queue-head"><div><h2>KYC submissions</h2><p>Review customer identity submissions and record a decision.</p></div><span>{kycRows.filter(x=>["pending","under_review"].includes(x.status)).length} awaiting review</span></div>
