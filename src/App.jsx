@@ -48,7 +48,7 @@ function App() {
   const [serviceForm, setServiceForm] = useState({transfer_id:'',request_type:'cancellation',details:''});
   const [transferRates, setTransferRates] = useState([]);
   const [transferHistory, setTransferHistory] = useState([]);
-  const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'200' });
+  const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'500' });
   const [fundRequests, setFundRequests] = useState([]);
   const [busy, setBusy] = useState(false);
   const [formMessage, setFormMessage] = useState('');
@@ -269,7 +269,7 @@ function App() {
       });
       if (error) throw error;
       setFormMessage('Transfer request submitted. Reference: '+(data?.reference || 'pending')+'. AED '+Number(data?.held_amount || debit).toFixed(2)+' has been reserved pending operations review.');
-      setTransferForm(v => ({...v, send_amount:'200'}));
+      setTransferForm(v => ({...v, send_amount:'500'}));
       await loadTransferData(currentUser);
     } catch (error) { setFormMessage(error.message || 'Unable to submit transfer.'); }
     finally { setBusy(false); }
