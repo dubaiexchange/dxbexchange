@@ -241,7 +241,7 @@ function App() {
     e.preventDefault();
     if (!currentUser || kycRecord?.status !== 'approved') return;
     setBusy(true); setFormMessage('');
-    const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm });
+    const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm, institution_type:beneficiaryForm.bank_name==='UPI (VPA)'?'upi':beneficiaryForm.payout_method==='wallet'?'wallet':'bank' });
     if (error) setFormMessage(error.message);
     else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank_transfer', branch_name:'', routing_code:'' }); await loadCustomerData(currentUser); }
     setBusy(false);
