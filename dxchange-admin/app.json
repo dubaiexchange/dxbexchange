@@ -14,7 +14,8 @@
       "package": "com.dubaiexchange.admin",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#0B1426"
+        "backgroundColor": "#0B1426",
+        "foregroundImage": "./assets/images/1796853320476.jpg"
       }
     },
     "ios": {
@@ -27,6 +28,7 @@
     "extra": {},
     "updates": {
       "fallbackToCacheTimeout": 0
-    }
+    },
+    "icon": "./assets/images/1796853320476.jpg"
   }
 }
