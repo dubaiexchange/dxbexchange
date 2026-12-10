@@ -340,10 +340,11 @@ export default function App() {
         last_seen_at: new Date().toISOString(),
         is_active: true,
       }, {onConflict:'user_id,expo_push_token'});
-      if (error) setMessage('Push registration: '+error.message);
+      // Keep push-token registration failures out of the customer-facing message area.
     };
-    registerPushToken().catch(error => {
-      if (active) setMessage('Unable to enable push notifications: '+(error.message||'Please check notification permissions.'));
+    registerPushToken().catch(() => {
+      // Push setup can be unavailable until native Firebase credentials are configured.
+      // Do not display technical setup errors to customers.
     });
     const responseSubscription = Notifications.addNotificationResponseReceivedListener(response => {
       const kind = response.notification.request.content.data?.entity_type;
