@@ -147,6 +147,12 @@ export default function AdminPortal({user,onBack,onSignOut}){
  return <div className="dx-admin">
   <aside className="dx-side"><div className="dx-logo"><span>DX</span><b>DUBAI EXCHANGE<small>OPERATIONS PORTAL</small></b></div><div className="dx-side-caption">WORKSPACE</div>{[{id:"transfers",label:"Transfers",icon:ClipboardList},{id:"deposits",label:"Customer deposits",icon:Wallet},{id:"kyc",label:"KYC verification",icon:ShieldCheck},{id:"rates",label:"FX rates",icon:TrendingUp}].map(item=><button key={item.id} type="button" onClick={()=>{setActiveSection(item.id);setSelected(null);}} className="dx-side-item" style={{width:"100%",border:0,background:activeSection===item.id?"rgba(255,255,255,.13)":"transparent",color:"inherit",display:"flex",alignItems:"center",gap:10,textAlign:"left",cursor:"pointer"}}><item.icon size={18}/>{item.label}</button>)}<div className="dx-side-foot"><ShieldCheck/> Restricted administrator access</div></aside>
   <main className="dx-main"><header className="dx-top"><div><div className="dx-crumb">ADMINISTRATION / {activeSection.toUpperCase()}</div><h1>{{transfers:"Transfer operations",deposits:"Customer deposits",kyc:"KYC verification",rates:"Payout exchange rates"}[activeSection]}</h1></div><div className="dx-top-actions"><span>{user.email}</span><button onClick={load}><RefreshCw size={16}/> Refresh</button><button onClick={onBack}><ArrowLeft size={16}/> Portal</button><button onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></header>
+  <section className="dx-admin-profile" aria-label="Administrator profile">
+   <div className="dx-admin-avatar">{(user.email||'A').slice(0,1).toUpperCase()}</div>
+   <div className="dx-admin-profile-copy"><small>ADMINISTRATOR PROFILE · RESTRICTED ACCESS</small><b>{user.email}</b><span>Authorised administrator · Operational permissions</span></div>
+   <div className="dx-admin-profile-badge"><ShieldCheck size={15}/> ADMIN</div>
+   <div className="dx-admin-profile-scope"><b>ADMIN FUNCTIONS</b><span>Review transfers and deposits · Verify KYC · Manage payout rates · Record payout references</span></div>
+  </section>
   <section className="dx-stats"><div><small>Open transfers</small><b>{counts.open}</b></div><div><small>Manual payout processing</small><b>{counts.processing}</b></div><div><small>Paid</small><b>{counts.paid}</b></div><div><small>Rejected</small><b>{counts.rejected}</b></div></section>
   {message&&<div className="dx-message" role="status">{message}</div>}
   {activeSection==='rates'&&<section className="dx-fx-panel">
