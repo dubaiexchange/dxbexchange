@@ -192,7 +192,7 @@ export default function App() {
         supabase.from('fund_requests').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(20),
         supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency'),
         supabase.from('admin_users').select('user_id').eq('user_id',uid).maybeSingle(),
-        supabase.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(50),
+        supabase.from('app_notifications').select('*').eq('recipient_user_id',uid).order('created_at',{ascending:false}).limit(50),
         supabase.from('fx_rates').select('*').eq('from_currency','AED').eq('is_active',true).order('to_currency')
       ]);
       const error = [p,w,k,b,t,wh,f,r,n,tr].find(x=>x.error);
