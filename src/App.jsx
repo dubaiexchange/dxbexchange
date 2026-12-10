@@ -241,7 +241,7 @@ function App() {
   const submitCustomerTransfer = async (e) => {
     e.preventDefault();
     const requestedAmount = Number(transferForm.send_amount);
-    const maxSendAmount = Math.min(5000, Math.max(0, Number(walletBalance || 0) >= 800 ? Number(walletBalance || 0) : Number(walletBalance || 0) - 10));
+    const maxSendAmount = Math.min(5000, Math.max(0, Number(walletBalance || 0) >= 1000 ? Number(walletBalance || 0) : Number(walletBalance || 0) - 10));
     const sendAmount = Math.min(requestedAmount, maxSendAmount);
     const beneficiary = beneficiaries.find(item => item.id === transferForm.beneficiary_id);
     if (!currentUser || kycRecord?.status !== 'approved') { setFormMessage('Approved KYC is required before initiating a transfer.'); return; }
@@ -250,9 +250,9 @@ function App() {
     const receiveCurrency = beneficiaryDirectory[beneficiary.country]?.currency;
     const rateRow = transferRates.find(item => item.to_currency === receiveCurrency);
     if (!receiveCurrency || !rateRow || Number(rateRow.rate) <= 0) { setFormMessage('No approved live payout rate is available for this destination yet. Please try again later.'); return; }
-    const exchangeRate = Number(rateRow.rate) + (sendAmount >= 800 && ['INR','PKR'].includes(receiveCurrency) ? 1 : 0);
+    const exchangeRate = Number(rateRow.rate) + (sendAmount >= 1000 && ['INR','PKR'].includes(receiveCurrency) ? 1 : 0);
     const receiveAmount = Number((sendAmount * exchangeRate).toFixed(2));
-    const fee = sendAmount < 800 ? 10 : 0;
+    const fee = sendAmount < 1000 ? 10 : 0;
     const debit = sendAmount + fee;
     if (walletBalance === null || Number(walletBalance) < debit) { setFormMessage('Insufficient available wallet balance. Required: AED '+debit.toFixed(2)+'.'); return; }
     if (sendAmount !== requestedAmount) setTransferForm(v => ({...v,send_amount:sendAmount.toFixed(2)}));
@@ -492,9 +492,9 @@ function App() {
           <form className="portal-form" onSubmit={submitCustomerTransfer}>
             <div className="portal-grid">
               <label className="wide-field">Saved beneficiary<select required value={transferForm.beneficiary_id} onChange={e=>setTransferForm({...transferForm,beneficiary_id:e.target.value})}><option value="">Select recipient</option>{beneficiaries.map(b=><option key={b.id} value={b.id}>{b.full_name} · {b.country} · {beneficiaryDirectory[b.country]?.currency || '—'}</option>)}</select></label>
-              <label>Send amount (AED · up to 5,000)<input required type="number" min="490" max="5000" step="0.01" value={transferForm.send_amount} onChange={e=>{const v=e.target.value;const n=Number(v);const bal=Number(walletBalance||0); const cap=Math.min(5000,Math.max(0,bal>=800?bal:bal-10));setTransferForm({...transferForm,send_amount:Number.isFinite(n)&&n>cap?String(cap):v});}}/></label>
+              <label>Send amount (AED · up to 5,000)<input required type="number" min="490" max="5000" step="0.01" value={transferForm.send_amount} onChange={e=>{const v=e.target.value;const n=Number(v);const bal=Number(walletBalance||0); const cap=Math.min(5000,Math.max(0,bal>=1000?bal:bal-10));setTransferForm({...transferForm,send_amount:Number.isFinite(n)&&n>cap?String(cap):v});}}/></label>
             </div>
-            {(() => { const b=beneficiaries.find(item=>item.id===transferForm.beneficiary_id); const curr=b?beneficiaryDirectory[b.country]?.currency:null; const row=transferRates.find(item=>item.to_currency===curr); const requested=Number(transferForm.send_amount); const bal=Number(walletBalance||0); const cap=Math.min(5000,Math.max(0,bal>=800?bal:bal-10)); const amt=Math.min(requested,cap); const promo=amt>=800&&['INR','PKR'].includes(curr); const rate=row?Number(row.rate)+(promo?1:0):null; const fee=amt>=490&&amt<800?10:0; return <div className="portal-note">Available wallet: AED {Number(walletBalance||0).toFixed(2)} · Maximum send: AED {cap.toFixed(2)} · Minimum total wallet transaction AED 500<br/>{curr && row && Number.isFinite(rate) ? <>Live reference rate: 1 AED = {rate.toLocaleString('en-US',{maximumSignificantDigits:8})} {curr}<br/>Recipient gets: {(amt*rate).toLocaleString('en-US',{maximumFractionDigits:2})} {curr}<br/>Flat fee incl. VAT: AED {fee.toFixed(2)} · Total wallet deduction: AED {(amt+fee).toFixed(2)}</> : 'A verified active payout rate for the selected beneficiary currency is required before transfer submission.'}</div>; })()}
+            {(() => { const b=beneficiaries.find(item=>item.id===transferForm.beneficiary_id); const curr=b?beneficiaryDirectory[b.country]?.currency:null; const row=transferRates.find(item=>item.to_currency===curr); const requested=Number(transferForm.send_amount); const bal=Number(walletBalance||0); const cap=Math.min(5000,Math.max(0,bal>=1000?bal:bal-10)); const amt=Math.min(requested,cap); const promo=amt>=1000&&['INR','PKR'].includes(curr); const rate=row?Number(row.rate)+(promo?1:0):null; const fee=amt>=490&&amt<1000?10:0; return <div className="portal-note">Available wallet: AED {Number(walletBalance||0).toFixed(2)} · Maximum send: AED {cap.toFixed(2)} · Minimum total wallet transaction AED 500<br/>{curr && row && Number.isFinite(rate) ? <>Live reference rate: 1 AED = {rate.toLocaleString('en-US',{maximumSignificantDigits:8})} {curr}<br/>Recipient gets: {(amt*rate).toLocaleString('en-US',{maximumFractionDigits:2})} {curr}<br/>Flat fee incl. VAT: AED {fee.toFixed(2)} · Total wallet deduction: AED {(amt+fee).toFixed(2)}</> : 'A verified active payout rate for the selected beneficiary currency is required before transfer submission.'}</div>; })()}
             <button className="gold-btn" disabled={busy || !beneficiaries.length || !transferForm.beneficiary_id || !transferRates.some(r=>r.to_currency===beneficiaryDirectory[beneficiaries.find(b=>b.id===transferForm.beneficiary_id)?.country]?.currency)}>{busy?'Submitting…':'Review and submit transfer'} <ArrowRight size={16}/></button>
           </form>
         </section>
