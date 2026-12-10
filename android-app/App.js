@@ -207,12 +207,22 @@ export default function App() {
       setProfile(p.data || null); setWallet(w.data || null); setKyc(k.data || null);
       setBeneficiaries(b.data || []); setTransfers(t.data || []); setWalletHistory(wh.data || []);
       setFundRequests(f.data || []); setRates(r.data || []); setNotifications(n.data || []);
+      let adminRole=false;
       if (admin.error) {
         const {data: adminFlag, error: adminCheckError} = await supabase.rpc('is_current_user_admin');
         if (adminCheckError) setMessage('Administrator access check failed: '+adminCheckError.message);
-        setIsAdmin(adminFlag === true);
+        adminRole=adminFlag===true;
       } else {
-        setIsAdmin(Boolean(admin.data));
+        adminRole=Boolean(admin.data);
+      }
+      setIsAdmin(adminRole);
+      if(adminRole){
+        const [allOrders,allAccounts]=await Promise.all([
+          supabase.from('emergency_aed_orders').select('*').order('created_at',{ascending:false}).limit(200),
+          supabase.from('emergency_aed_collection_accounts').select('*').order('display_order')
+        ]);
+        if(!allOrders.error)setEmergencyOrders(allOrders.data||[]);
+        if(!allAccounts.error)setEmergencyAccounts(allAccounts.data||[]);
       }
       setAccountResolved(true);
       const testRows = tr.data || [];
