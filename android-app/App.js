@@ -433,7 +433,7 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Verify Transfers'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
+  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View><Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Log out" style={{paddingVertical:10,paddingHorizontal:12,borderWidth:1,borderColor:GOLD,borderRadius:10}}><Text style={{color:GOLD,fontWeight:'800',fontSize:12}}>Log out</Text></Pressable></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
@@ -473,8 +473,8 @@ export default function App() {
           </>}
         </Card>):<Empty text="No deposits waiting for verification."/>}
       </>}
-      {tab==='Verify Transfers' && isAdmin && <>
-        <Heading eyebrow="ADMIN OPERATIONS" title={`Verify Transfers (${adminTransfers.length})`} subtitle="Review remittance requests and confirm payout only after the recipient has been paid."/>
+      {tab==='Review Transfers' && isAdmin && <>
+        <Heading eyebrow="ADMIN OPERATIONS" title={`Review Transfers (${adminTransfers.length})`} subtitle="Review remittance requests and confirm payout only after the recipient has been paid."/>
         <Button title="Refresh transfer queue" secondary onPress={loadAdminQueues}/>
         {adminTransfers.length?adminTransfers.map(item=><Card key={item.id}>
           <Text style={styles.detailTitle}>{item.reference} · {item.status}</Text>
