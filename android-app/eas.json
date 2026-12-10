@@ -12,6 +12,14 @@
       "channel": "preview",
       "node": "22.14.0"
     },
+    "ios-simulator": {
+      "distribution": "internal",
+      "ios": {
+        "simulator": true
+      },
+      "channel": "preview",
+      "node": "22.14.0"
+    },
     "production": {
       "autoIncrement": true,
       "android": {

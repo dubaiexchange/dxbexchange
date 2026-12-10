@@ -48,13 +48,20 @@ function App() {
   const [serviceForm, setServiceForm] = useState({transfer_id:'',request_type:'cancellation',details:''});
   const [transferRates, setTransferRates] = useState([]);
   const [transferHistory, setTransferHistory] = useState([]);
-  const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'200' });
+  const [selectedTransferDetails,setSelectedTransferDetails]=useState(null);
+  const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'500' });
   const [fundRequests, setFundRequests] = useState([]);
   const [busy, setBusy] = useState(false);
   const [formMessage, setFormMessage] = useState('');
   const [kycForm, setKycForm] = useState({ full_name:'', date_of_birth:'', nationality:'', residential_address:'', id_type:'emirates_id', id_number:'' });
   const [kycFile, setKycFile] = useState(null);
-  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' });
+  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank', branch_name:'', routing_code:'' });
+  const [emergencyAedSettings,setEmergencyAedSettings]=useState(null);
+  const [emergencyAedAccounts,setEmergencyAedAccounts]=useState([]);
+  const [emergencyAedOrders,setEmergencyAedOrders]=useState([]);
+  const [emergencyInrAmount,setEmergencyInrAmount]=useState('');
+  const [emergencyAccountId,setEmergencyAccountId]=useState('');
+  const [emergencyPaymentRefs,setEmergencyPaymentRefs]=useState({});
   const [fundForm, setFundForm] = useState({ amount:'', funding_method:'botim_pay', reference_note:'' });
   const [fundProof, setFundProof] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -108,7 +115,7 @@ function App() {
       setIsAdmin(false);
     }
 
-    const [kyc, bene, funds, notices, complaints, serviceRequests] = await Promise.all([
+    const [kyc, bene, funds, notices, complaints, serviceRequests, emergencySettings, emergencyAccounts, emergencyOrders] = await Promise.all([
       supabase.from('kyc_submissions').select('*').eq('user_id', user.id).maybeSingle(),
       supabase.from('beneficiaries').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
       supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
@@ -123,6 +130,7 @@ function App() {
     setCustomerNotifications(notices.data || []);
     setSupportComplaints(complaints.data || []);
     setTransferServiceRequests(serviceRequests.data || []);
+     setEmergencyAedSettings(emergencySettings.data||null);setEmergencyAedAccounts(emergencyAccounts.data||[]);setEmergencyAedOrders(emergencyOrders.data||[]);
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
     await loadTransferData(user);
     return { isAdmin: false, kycStatus: kyc.data?.status || null };
@@ -233,27 +241,34 @@ function App() {
     e.preventDefault();
     if (!currentUser || kycRecord?.status !== 'approved') return;
     setBusy(true); setFormMessage('');
-    const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm });
+    const { error } = await supabase.from('beneficiaries').insert({ user_id:currentUser.id, ...beneficiaryForm, institution_type:beneficiaryForm.bank_name==='UPI (VPA)'?'upi':beneficiaryForm.payout_method==='wallet'?'wallet':'bank' });
     if (error) setFormMessage(error.message);
-    else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' }); await loadCustomerData(currentUser); }
+    else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank_transfer', branch_name:'', routing_code:'' }); await loadCustomerData(currentUser); }
     setBusy(false);
   };
   const submitCustomerTransfer = async (e) => {
     e.preventDefault();
-    const sendAmount = Number(transferForm.send_amount);
+    const requestedAmount = Number(transferForm.send_amount);
+    if (!Number.isFinite(requestedAmount) || requestedAmount < 200 || requestedAmount > 5000) {
+      setFormMessage('Send amount must be between AED 200 and AED 5,000.');
+      return;
+    }
+    const sendAmount = Number(requestedAmount.toFixed(2));
     const beneficiary = beneficiaries.find(item => item.id === transferForm.beneficiary_id);
     if (!currentUser || kycRecord?.status !== 'approved') { setFormMessage('Approved KYC is required before initiating a transfer.'); return; }
     if (!beneficiary) { setFormMessage('Please select a saved beneficiary.'); return; }
-    if (!Number.isFinite(sendAmount) || sendAmount < 200 || sendAmount > 5000) { setFormMessage('Enter an amount between AED 200 and AED 5,000.'); return; }
     const receiveCurrency = beneficiaryDirectory[beneficiary.country]?.currency;
     const rateRow = transferRates.find(item => item.to_currency === receiveCurrency);
     if (!receiveCurrency || !rateRow || Number(rateRow.rate) <= 0) { setFormMessage('No approved live payout rate is available for this destination yet. Please try again later.'); return; }
     const exchangeRate = Number(rateRow.rate) + (sendAmount >= 800 && ['INR','PKR'].includes(receiveCurrency) ? 1 : 0);
     const receiveAmount = Number((sendAmount * exchangeRate).toFixed(2));
     const fee = sendAmount < 800 ? 10 : 0;
-    const debit = sendAmount + fee;
-    if (walletBalance === null || Number(walletBalance) < debit) { setFormMessage('Insufficient available wallet balance. Required: AED '+debit.toFixed(2)+'.'); return; }
-    const confirmation = window.confirm('Confirm transfer to '+beneficiary.full_name+'?\nSend: AED '+sendAmount.toFixed(2)+'\nReceive: '+receiveAmount.toFixed(2)+' '+receiveCurrency+'\nFee including VAT: AED '+fee.toFixed(2)+'\nTotal wallet hold: AED '+debit.toFixed(2)+'\n\nThis will submit a real transfer request and reserve wallet funds.');
+    const debit = Number((sendAmount + fee).toFixed(2));
+    if (walletBalance === null || Number(walletBalance) < debit) {
+      setFormMessage('Insufficient available wallet balance. Send AED '+sendAmount.toFixed(2)+' plus fee AED '+fee.toFixed(2)+'; total required AED '+debit.toFixed(2)+'.');
+      return;
+    }
+    const confirmation = window.confirm('Confirm transfer to '+beneficiary.full_name+'?\\nSend: AED '+sendAmount.toFixed(2)+'\\nReceive: '+receiveAmount.toFixed(2)+' '+receiveCurrency+'\\nFee including VAT: AED '+fee.toFixed(2)+'\\nTotal wallet hold: AED '+debit.toFixed(2)+'\\n\\nThis will submit a real transfer request and reserve wallet funds.');
     if (!confirmation) return;
     setBusy(true); setFormMessage('');
     try {
@@ -266,7 +281,7 @@ function App() {
       });
       if (error) throw error;
       setFormMessage('Transfer request submitted. Reference: '+(data?.reference || 'pending')+'. AED '+Number(data?.held_amount || debit).toFixed(2)+' has been reserved pending operations review.');
-      setTransferForm(v => ({...v, send_amount:'200'}));
+      setTransferForm(v => ({...v, send_amount:'500'}));
       await loadTransferData(currentUser);
     } catch (error) { setFormMessage(error.message || 'Unable to submit transfer.'); }
     finally { setBusy(false); }
@@ -354,38 +369,40 @@ function App() {
     let cancelled = false;
     const loadRates = async () => {
       try {
-        const [ratesResponse, currenciesResponse] = await Promise.all([
-          fetch('https://api.exchangerate.dev/v1/latest/AED'),
-          fetch('https://api.exchangerate.dev/v1/currencies'),
-        ]);
-        if (!ratesResponse.ok) throw new Error(ratesResponse.status === 429 ? 'Rate service is busy. Please try again shortly.' : 'Unable to load exchange rates.');
-        const ratesData = await ratesResponse.json();
-        if (ratesData.result !== 'success' || !ratesData.rates) throw new Error(ratesData.message || 'Exchange-rate data is temporarily unavailable.');
-        let metadata = [];
-        if (currenciesResponse.ok) {
-          const currencyData = await currenciesResponse.json();
-          const raw = currencyData.currencies || currencyData.data || currencyData;
-          metadata = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([code, value]) => typeof value === 'string' ? { code, name: value } : { code, ...value });
-        }
-        const names = new Map(metadata.map(item => [item.code || item.currency, item.name || item.display_name || item.code]));
-        const displayNames = new Intl.DisplayNames(['en'], { type: 'currency' });
-        const codes = Object.keys(ratesData.rates).filter(code => /^[A-Z]{3}$/.test(code));
-        const list = codes.map(code => ({ code, name: names.get(code) || (() => { try { return displayNames.of(code) || code; } catch { return code; } })(), flag: currencyFlags[code] || '🌐' }));
-        list.sort((a, b) => { const ai = popularCodes.indexOf(a.code), bi = popularCodes.indexOf(b.code); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi) || a.code.localeCompare(b.code); });
+        if (!supabase) throw new Error('Exchange-rate service is not configured.');
+        const { data, error } = await supabase
+          .from('fx_rates')
+          .select('to_currency,rate,provider_updated_at,fetched_at')
+          .eq('from_currency','AED')
+          .eq('is_active',true)
+          .order('to_currency');
+        if (error) throw error;
+        const rows = data || [];
+        if (!rows.length) throw new Error('Automated reference rates are temporarily unavailable.');
+        const rateMap = Object.fromEntries(rows.map(row => [row.to_currency, Number(row.rate)]));
+        const supported = [
+          ['INR','Indian Rupee'],['PKR','Pakistani Rupee'],['NPR','Nepalese Rupee'],['BDT','Bangladeshi Taka'],
+          ['EGP','Egyptian Pound'],['PHP','Philippine Peso'],['LKR','Sri Lankan Rupee'],['IDR','Indonesian Rupiah'],
+          ['THB','Thai Baht'],['VND','Vietnamese Dong'],['UGX','Ugandan Shilling'],['GHS','Ghanaian Cedi'],
+          ['KES','Kenyan Shilling'],['MAD','Moroccan Dirham']
+        ];
+        const list = supported.filter(([code]) => rateMap[code] > 0)
+          .map(([code,name]) => ({code,name,flag:currencyFlags[code]||'🌐'}));
+        const latest = rows.map(row => row.provider_updated_at).filter(Boolean).sort().at(-1);
         if (!cancelled) {
-          setLiveRates({ AED: 1, ...ratesData.rates });
+          setLiveRates({AED:1,...rateMap});
           setCurrencies(list.length ? list : initialCurrencies);
-          setRatesUpdatedAt(ratesData.data_updated_at || ratesData.timestamp || '');
+          setRatesUpdatedAt(latest || rows[0]?.fetched_at || '');
           setRatesError('');
         }
       } catch (error) {
-        if (!cancelled) setRatesError(error.message || 'Could not load exchange rates.');
+        if (!cancelled) setRatesError(error.message || 'Could not load reference exchange rates.');
       } finally {
         if (!cancelled) setRatesLoading(false);
       }
     };
     loadRates();
-    const refresh = setInterval(loadRates, 15 * 60 * 1000);
+    const refresh = setInterval(loadRates, 5 * 60 * 1000);
     return () => { cancelled = true; clearInterval(refresh); };
   }, []);
   const selected = currencies.find(c => c.code === currency) || currencies[0];
@@ -451,9 +468,20 @@ function App() {
           <div className="portal-grid">
             <label>Beneficiary full name<input required value={beneficiaryForm.full_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,full_name:e.target.value})} placeholder="Name exactly as on bank account"/></label>
             <label>Recipient country<select required value={beneficiaryForm.country} onChange={e=>setBeneficiaryForm({...beneficiaryForm,country:e.target.value,bank_name:'',account_or_wallet:''})}>{supportedBeneficiaryCountries.map(country=><option key={country} value={country}>{country}</option>)}</select></label>
-            <label>Receiving method<select value={beneficiaryForm.payout_method} onChange={e=>setBeneficiaryForm({...beneficiaryForm,payout_method:e.target.value,bank_name:'',account_or_wallet:''})}><option value="bank_transfer">Bank account</option><option value="wallet">Mobile wallet</option></select></label>
+            <label>Receiving method<select value={beneficiaryForm.payout_method} onChange={e=>setBeneficiaryForm({...beneficiaryForm,payout_method:e.target.value,institution_type:e.target.value==='wallet'?'wallet':'bank',bank_name:'',account_or_wallet:''})}><option value="bank_transfer">Bank account</option><option value="wallet">Mobile wallet</option></select></label>
             <label>{beneficiaryForm.payout_method==='wallet'?'Wallet provider':'Bank name'}<select required value={beneficiaryForm.bank_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,bank_name:e.target.value})}><option value="">Select {beneficiaryForm.payout_method==='wallet'?'wallet':'bank'}</option>{(beneficiaryForm.payout_method==='wallet'?beneficiaryDirectory[beneficiaryForm.country].wallets:beneficiaryDirectory[beneficiaryForm.country].banks).map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-            <label className="wide-field">{beneficiaryForm.payout_method==='wallet'?'Wallet mobile number / ID':'Account number and routing details'}<input required value={beneficiaryForm.account_or_wallet} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_or_wallet:e.target.value})} placeholder={beneficiaryForm.payout_method==='wallet'?'Enter registered mobile number or wallet ID':'Enter account number plus required routing code'}/></label>
+            <label>Account holder name<input required value={beneficiaryForm.account_holder_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_holder_name:e.target.value})} placeholder="Name exactly as registered"/></label>
+            {beneficiaryForm.payout_method==='wallet'?<>
+              <label>Registered mobile number<input value={beneficiaryForm.mobile_number} onChange={e=>setBeneficiaryForm({...beneficiaryForm,mobile_number:e.target.value})} placeholder="Wallet-linked phone number"/></label>
+              <label>Wallet ID / UPI ID<input value={beneficiaryForm.wallet_id} onChange={e=>setBeneficiaryForm({...beneficiaryForm,wallet_id:e.target.value})} placeholder="Wallet ID or UPI VPA"/></label>
+              <label className="wide-field">Mobile number / wallet identifier<input required value={beneficiaryForm.account_or_wallet} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_or_wallet:e.target.value})} placeholder="Registered mobile number or wallet ID"/></label>
+            </>:<>
+              <label>Account number<input required value={beneficiaryForm.account_or_wallet} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_or_wallet:e.target.value})} placeholder="Bank account number"/></label>
+              <label>IBAN (where applicable)<input value={beneficiaryForm.iban} onChange={e=>setBeneficiaryForm({...beneficiaryForm,iban:e.target.value})} placeholder="IBAN"/></label>
+              <label>Recipient mobile number (optional)<input value={beneficiaryForm.mobile_number} onChange={e=>setBeneficiaryForm({...beneficiaryForm,mobile_number:e.target.value})}/></label>
+              <label>Branch name (optional)<input value={beneficiaryForm.branch_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,branch_name:e.target.value})}/></label>
+              <label>IFSC / routing / branch code<input value={beneficiaryForm.routing_code} onChange={e=>setBeneficiaryForm({...beneficiaryForm,routing_code:e.target.value})}/></label>
+            </>}
           </div>
           <div className="portal-note"><b>{beneficiaryForm.country} · {beneficiaryDirectory[beneficiaryForm.country].currency}</b><br/>{beneficiaryDirectory[beneficiaryForm.country].format}<br/><small>Wallet and bank availability depends on the active payout corridor and partner coverage. Confirm the details with the recipient before saving.</small></div>
           <button className="gold-btn" disabled={busy}>{busy?'Saving…':'Save beneficiary'} <ArrowRight size={16}/></button>
@@ -487,15 +515,28 @@ function App() {
           <form className="portal-form" onSubmit={submitCustomerTransfer}>
             <div className="portal-grid">
               <label className="wide-field">Saved beneficiary<select required value={transferForm.beneficiary_id} onChange={e=>setTransferForm({...transferForm,beneficiary_id:e.target.value})}><option value="">Select recipient</option>{beneficiaries.map(b=><option key={b.id} value={b.id}>{b.full_name} · {b.country} · {beneficiaryDirectory[b.country]?.currency || '—'}</option>)}</select></label>
-              <label>Send amount (AED)<input required type="number" min="200" max="5000" step="0.01" value={transferForm.send_amount} onChange={e=>setTransferForm({...transferForm,send_amount:e.target.value})}/></label>
+              <label>Send amount (AED · 200–5,000)<input required type="number" min="200" max="5000" step="0.01" value={transferForm.send_amount} onChange={e=>setTransferForm({...transferForm,send_amount:e.target.value})}/></label>
             </div>
-            {(() => { const b=beneficiaries.find(item=>item.id===transferForm.beneficiary_id); const curr=b?beneficiaryDirectory[b.country]?.currency:null; const row=transferRates.find(item=>item.to_currency===curr); const amt=Number(transferForm.send_amount); const promo=amt>=800&&['INR','PKR'].includes(curr); const rate=row?Number(row.rate)+(promo?1:0):null; const fee=amt>=200&&amt<800?10:0; return <div className="portal-note">{curr && row && Number.isFinite(rate) ? <>Indicative quote: 1 AED = {rate.toLocaleString('en-US',{maximumSignificantDigits:8})} {curr}<br/>Recipient gets: {(amt*rate).toLocaleString('en-US',{maximumFractionDigits:2})} {curr}<br/>Fee incl. VAT: AED {fee.toFixed(2)} · Total wallet debit: AED {(amt+fee).toFixed(2)}{promo && <><br/>Promotional +1 {curr} per AED applied.</>}</> : 'A verified active payout rate for the selected beneficiary currency is required before transfer submission.'}</div>; })()}
+            {(() => { const b=beneficiaries.find(item=>item.id===transferForm.beneficiary_id); const curr=b?beneficiaryDirectory[b.country]?.currency:null; const row=transferRates.find(item=>item.to_currency===curr); const requested=Number(transferForm.send_amount); const amt=Number.isFinite(requested)?requested:0; const bal=Number(walletBalance||0); const cap=Math.min(5000,bal>=800?bal:Math.max(0,bal-10)); const promo=amt>=800&&['INR','PKR'].includes(curr); const rate=row?Number(row.rate)+(promo?1:0):null; const fee=amt>=200&&amt<800?10:0; const debit=amt+fee; return <div className="portal-note">Available wallet: AED {bal.toFixed(2)} · Maximum send: AED {cap.toFixed(2)} · Send limits: AED 200–5,000 · AED 10 fee on AED 200–799; no fee on AED 800–5,000.<br/>{curr && row && Number.isFinite(rate) ? <>Live reference rate: 1 AED = {rate.toLocaleString('en-US',{maximumSignificantDigits:8})} {curr}<br/>Recipient gets: {(amt*rate).toLocaleString('en-US',{maximumFractionDigits:2})} {curr}<br/>Fee incl. VAT: AED {fee.toFixed(2)} · Total wallet deduction: AED {debit.toFixed(2)}</> : 'A verified active payout rate for the selected beneficiary currency is required before transfer submission.'}</div>; })()}
             <button className="gold-btn" disabled={busy || !beneficiaries.length || !transferForm.beneficiary_id || !transferRates.some(r=>r.to_currency===beneficiaryDirectory[beneficiaries.find(b=>b.id===transferForm.beneficiary_id)?.country]?.currency)}>{busy?'Submitting…':'Review and submit transfer'} <ArrowRight size={16}/></button>
           </form>
         </section>
+        {kycRecord?.status==='approved'&&['india','indian'].includes(String(kycRecord?.nationality||'').trim().toLowerCase())&&<section className="portal-card" id="emergency-aed-orders">
+          <div className="portal-card-heading"><div><div className="eyebrow">SPECIAL UAE EMERGENCY SERVICE</div><h2>Buy AED with INR</h2></div><span className="status-pill">{emergencyAedSettings?.is_enabled?'Available':'Currently unavailable'}</span></div>
+          <p className="portal-intro-copy">For Indian-nationality customers with approved KYC. The admin-set price is locked when you create an order. Pay INR to one of the listed Dubai Exchange accounts; AED is delivered after payment verification.</p>
+          {emergencyAedSettings?.is_enabled&&<form className="portal-form" onSubmit={submitEmergencyAedOrder}>
+            <div className="portal-note"><b>Admin fixed price</b><br/>1 AED = ₹{Number(emergencyAedSettings.price_inr_per_aed).toLocaleString('en-IN',{maximumFractionDigits:4})}</div>
+            <label>Amount to pay (INR)<input required type="number" min="1" step="0.01" value={emergencyInrAmount} onChange={e=>setEmergencyInrAmount(e.target.value)}/></label>
+            <div className="portal-note">Estimated AED: {Number(emergencyInrAmount)>0?(Number(emergencyInrAmount)/Number(emergencyAedSettings.price_inr_per_aed)).toFixed(2):'—'}</div>
+            <label>Choose Dubai Exchange INR receiving account<select required value={emergencyAccountId} onChange={e=>setEmergencyAccountId(e.target.value)}><option value="">Select bank account</option>{emergencyAedAccounts.map(a=><option key={a.id} value={a.id}>{a.bank_name} · {a.account_number}</option>)}</select></label>
+            {emergencyAedAccounts.filter(a=>a.id===emergencyAccountId).map(a=><div className="portal-note" key={a.id}><b>{a.bank_name}</b><br/>Account holder: {a.account_holder_name}<br/>Account number: {a.account_number}<br/>IFSC: {a.ifsc_code||'—'}<br/>UPI: {a.upi_id||'—'}<br/>{a.instructions||''}</div>)}
+            <button className="gold-btn" disabled={busy||!emergencyAedAccounts.length}>Create AED buy order <ArrowRight size={16}/></button>
+          </form>}
+          <div className="saved-list"><h3>Your emergency AED orders</h3>{emergencyAedOrders.length?emergencyAedOrders.map(o=>{const a=emergencyAedAccounts.find(x=>x.id===o.collection_account_id);return <div className="saved-row" key={o.id}><span><b>{o.reference}</b><small>INR {Number(o.inr_amount).toLocaleString('en-IN')} at {o.price_inr_per_aed} = AED {Number(o.aed_amount).toFixed(2)}</small><small>Status: {String(o.status).replaceAll('_',' ')}</small>{o.collection_bank_name&&<small>Pay to: {o.collection_bank_name} · {o.collection_account_holder_name} · {o.collection_account_number} · IFSC {o.collection_ifsc_code||'—'} · UPI {o.collection_upi_id||'—'}</small>}{o.status==='awaiting_payment'&&<><input placeholder="UPI / bank transfer reference" value={emergencyPaymentRefs[o.id]||''} onChange={e=>setEmergencyPaymentRefs(v=>({...v,[o.id]:e.target.value}))}/><button type="button" className="outline-btn" onClick={()=>submitEmergencyPayment(o)} disabled={busy}>I have paid INR</button></>}</span></div>}) : <p>No emergency AED orders yet.</p>}</div>
+        </section>}
         <section className="portal-card" id="customer-payouts">
           <div className="portal-card-heading"><div><div className="eyebrow">PAYOUT STATUS</div><h2>Transfers and beneficiary payouts</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
-          {transferHistory.length ? transferHistory.map(t=>{const b=beneficiaries.find(x=>x.id===t.beneficiary_id);return <div className="saved-row" key={t.id}><span><b>{t.reference}</b><small>{b?.full_name||'Beneficiary'} · {b?.country||t.receive_currency} · {new Date(t.created_at).toLocaleString()}</small><small>Send AED {Number(t.send_amount).toFixed(2)} · Payout {Number(t.receive_amount).toLocaleString('en-US',{maximumFractionDigits:2})} {t.receive_currency}</small></span><span><b className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</b></span></div>}) : <div className="portal-status-copy"><p>No payout requests yet. Submit a transfer to start a beneficiary payout.</p></div>}
+          {transferHistory.length ? transferHistory.map(t=>{const b=beneficiaries.find(x=>x.id===t.beneficiary_id);return <button type="button" className="saved-row" style={{width:'100%',textAlign:'left',cursor:'pointer'}} onClick={()=>setSelectedTransferDetails(t)} key={t.id}><span><b>{t.reference}</b><small>{b?.full_name||'Beneficiary'} · {b?.country||t.receive_currency} · {new Date(t.created_at).toLocaleString()}</small><small>Send AED {Number(t.send_amount).toFixed(2)} · Payout {Number(t.receive_amount).toLocaleString('en-US',{maximumFractionDigits:2})} {t.receive_currency}</small><small>Expected completion: within 4 hours · By {new Date(t.expected_completion_at||new Date(new Date(t.created_at).getTime()+4*60*60*1000)).toLocaleString()}</small></span><span><b className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</b></span></button>}) : <div className="portal-status-copy"><p>No payout requests yet. Submit a transfer to start a beneficiary payout.</p></div>}
           {transferHistory.length>0&&<form className="portal-form service-request-form" onSubmit={submitTransferServiceRequest}>
             <h3>Request a transfer change or cancellation</h3>
             <div className="portal-grid">
@@ -508,6 +549,7 @@ function App() {
           </form>}
           {transferServiceRequests.length>0&&<div className="saved-list"><h3>Transfer service requests</h3>{transferServiceRequests.map(row=><div className="saved-row" key={row.id}><span><b>{row.request_type==='cancellation'?'Cancellation':'Change'} request</b><small>{row.details}</small><small>{row.admin_response||'Awaiting operations response'}</small></span><span><b className={'status-pill '+row.status}>{String(row.status).replaceAll('_',' ')}</b></span></div>)}</div>}
         </section>
+      {selectedTransferDetails&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelectedTransferDetails(null);}}><div className="modal"><button className="modal-close" onClick={()=>setSelectedTransferDetails(null)} aria-label="Close">×</button><div className="eyebrow">TRANSFER DETAILS</div><h2>{selectedTransferDetails.reference}</h2><p><b>Status:</b> {String(selectedTransferDetails.status||'pending').replaceAll('_',' ')}</p><p><b>Submitted:</b> {new Date(selectedTransferDetails.created_at).toLocaleString()}</p><p><b>Expected completion:</b> within 4 hours, by {new Date(selectedTransferDetails.expected_completion_at||new Date(new Date(selectedTransferDetails.created_at).getTime()+4*60*60*1000)).toLocaleString()}</p><p><b>Send amount:</b> AED {Number(selectedTransferDetails.send_amount).toFixed(2)}</p><p><b>Recipient receives:</b> {Number(selectedTransferDetails.receive_amount).toLocaleString()} {selectedTransferDetails.receive_currency}</p><p><b>Exchange rate:</b> 1 AED = {selectedTransferDetails.exchange_rate} {selectedTransferDetails.receive_currency}</p><p><b>Fee:</b> AED {Number(selectedTransferDetails.fee||0).toFixed(2)}</p><p><b>Payout reference:</b> {selectedTransferDetails.payout_reference||selectedTransferDetails.utr_number||'Not recorded yet'}</p><p><b>Last update:</b> {new Date(selectedTransferDetails.updated_at||selectedTransferDetails.created_at).toLocaleString()}</p><p>Dubai Exchange aims to complete transfers within a maximum of four hours from submission, subject to receiving-country bank and payout network availability.</p></div></div>}
         <section className="portal-card" id="customer-activity">
           <div className="portal-card-heading"><div><div className="eyebrow">ACCOUNT LEDGER</div><h2>Wallet activity</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
           {walletTransactions.length?walletTransactions.map(tx=><div className="saved-row" key={tx.id}><span><b>{tx.description||String(tx.transaction_type||'wallet activity').replaceAll('_',' ')}</b><small>{tx.reference_code||'—'} · {new Date(tx.created_at).toLocaleString()}</small></span><span><b>{tx.transaction_type==='credit'?'+':'−'} AED {Number(tx.amount).toFixed(2)}</b><small>{tx.transaction_type}</small></span></div>):<p className="portal-intro-copy">No wallet activity recorded yet.</p>}
