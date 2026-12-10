@@ -71,3 +71,16 @@ body,.customer-shell{background:#080d16}
 .customer-notice{width:100%;display:flex;align-items:flex-start;justify-content:space-between;gap:14px;text-align:left;border:0;border-top:1px solid #302e27;background:transparent;color:#ddd5c7;padding:15px 3px}
 .customer-notice span{min-width:0}.customer-notice b,.customer-notice small{display:block}.customer-notice b{font-size:11px}.customer-notice small{font-size:10px;line-height:1.55;color:#9a9488;margin-top:5px;overflow-wrap:anywhere}.customer-notice.unread{background:#211e17;padding-left:12px;padding-right:12px;border-left:2px solid #c9a96b}.customer-notice i{font-style:normal;font-size:8px;letter-spacing:.1em;color:#d9bd85;border:1px solid #6b5734;border-radius:20px;padding:4px 7px;white-space:nowrap}.service-request-form{border-top:1px solid #39352c;margin-top:18px;padding-top:18px}.service-request-form h3{font-size:13px;color:#e6ddcc;margin:0}
 .portal-grid textarea{width:100%;min-width:0;border:1px solid #494235;background:#11110f;color:#eee8dc;border-radius:4px;padding:12px;font:inherit;font-size:11px;outline-color:#c9a96b;resize:vertical}
+
+.customer-profile-panel{display:flex;align-items:center;gap:16px;background:#191916;border:1px solid #3c382f;border-radius:9px;padding:18px 20px;margin:24px 0 18px}
+.customer-profile-avatar{width:46px;height:46px;flex:0 0 46px;border-radius:50%;display:grid;place-items:center;background:#30291d;border:1px solid #6c5836;color:#e2c58f;font-size:18px;font-weight:800}
+.customer-profile-main{min-width:0;flex:1}
+.profile-eyebrow{font-size:9px;letter-spacing:.13em;color:#d2b77f;font-weight:800}
+.profile-eyebrow span{color:#8b8578}
+.customer-profile-main h2{font-size:14px;color:#f0e9dc;margin:6px 0;overflow-wrap:anywhere}
+.customer-profile-main p{font-size:10px;line-height:1.5;color:#a29d91;margin:0 0 5px}
+.customer-profile-main small{font-size:8px;color:#77736a;overflow-wrap:anywhere}
+.customer-profile-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.profile-role-chip{font-size:8px;letter-spacing:.12em;font-weight:900;color:#e2c58f;border:1px solid #665333;border-radius:20px;padding:6px 9px}
+.customer-profile-actions button{background:transparent;border:1px solid #514735;color:#d8c69e;border-radius:5px;padding:7px 10px;font-size:9px}
+@media(max-width:650px){.customer-profile-panel{align-items:flex-start;gap:10px;padding:14px}.customer-profile-avatar{width:36px;height:36px;flex-basis:36px;font-size:14px}.customer-profile-main h2{font-size:11px}.customer-profile-main p{font-size:9px}.customer-profile-actions{gap:6px}.profile-role-chip{font-size:7px;padding:5px 7px}.customer-profile-actions button{font-size:8px;padding:6px 7px}}
