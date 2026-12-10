@@ -42,6 +42,11 @@ function App() {
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [walletBalance, setWalletBalance] = useState(null);
   const [walletTransactions, setWalletTransactions] = useState([]);
+  const [customerNotifications, setCustomerNotifications] = useState([]);
+  const [supportComplaints, setSupportComplaints] = useState([]);
+  const [transferServiceRequests, setTransferServiceRequests] = useState([]);
+  const [supportForm, setSupportForm] = useState({subject:'',category:'Transfer',message:''});
+  const [serviceForm, setServiceForm] = useState({transfer_id:'',request_type:'cancellation',details:''});
   const [transferRates, setTransferRates] = useState([]);
   const [transferHistory, setTransferHistory] = useState([]);
   const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'200' });
@@ -90,15 +95,21 @@ function App() {
       setIsAdmin(false);
     }
 
-    const [kyc, bene, funds] = await Promise.all([
+    const [kyc, bene, funds, notices, complaints, serviceRequests] = await Promise.all([
       supabase.from('kyc_submissions').select('*').eq('user_id', user.id).maybeSingle(),
       supabase.from('beneficiaries').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
-      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false })
+      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
+      supabase.from('app_notifications').select('*').eq('recipient_user_id',user.id).order('created_at',{ascending:false}).limit(50),
+      supabase.from('support_complaints').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30),
+      supabase.from('transfer_service_requests').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30)
     ]);
-    if (kyc.error) setFormMessage(kyc.error.message);
+    if (kyc.error || bene.error || funds.error || notices.error || complaints.error || serviceRequests.error) setFormMessage(kyc.error?.message || bene.error?.message || funds.error?.message || notices.error?.message || complaints.error?.message || serviceRequests.error?.message);
     setKycRecord(kyc.data || null);
     setBeneficiaries(bene.data || []);
     setFundRequests(funds.data || []);
+    setCustomerNotifications(notices.data || []);
+    setSupportComplaints(complaints.data || []);
+    setTransferServiceRequests(serviceRequests.data || []);
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
     await loadTransferData(user);
   };
@@ -263,6 +274,39 @@ function App() {
     } catch (error) { setFormMessage(error.message || 'Unable to submit deposit request.'); }
     finally { setBusy(false); }
   };
+  const submitSupportComplaint = async (e) => {
+    e.preventDefault();
+    if (!currentUser || supportForm.subject.trim().length < 4 || supportForm.message.trim().length < 10) { setFormMessage('Enter a subject and at least 10 characters describing the issue.'); return; }
+    setBusy(true); setFormMessage('');
+    try {
+      const { error } = await supabase.from('support_complaints').insert({user_id:currentUser.id,subject:supportForm.subject.trim(),category:supportForm.category,message:supportForm.message.trim()});
+      if (error) throw error;
+      setSupportForm({subject:'',category:'Transfer',message:''});
+      setFormMessage('Support request submitted. You can follow the response in this workspace.');
+      await loadCustomerData(currentUser);
+    } catch(error) { setFormMessage(error.message || 'Unable to submit support request.'); }
+    finally { setBusy(false); }
+  };
+  const submitTransferServiceRequest = async (e) => {
+    e.preventDefault();
+    if (!currentUser || !serviceForm.transfer_id || serviceForm.details.trim().length < 10) { setFormMessage('Select a transfer and provide at least 10 characters of detail.'); return; }
+    setBusy(true); setFormMessage('');
+    try {
+      const { error } = await supabase.from('transfer_service_requests').insert({user_id:currentUser.id,transfer_id:serviceForm.transfer_id,request_type:serviceForm.request_type,details:serviceForm.details.trim()});
+      if (error) throw error;
+      setServiceForm({transfer_id:'',request_type:'cancellation',details:''});
+      setFormMessage('Transfer service request submitted. Operations will review it; this does not cancel or change the transfer automatically.');
+      await loadCustomerData(currentUser);
+    } catch(error) { setFormMessage(error.message || 'Unable to submit transfer service request.'); }
+    finally { setBusy(false); }
+  };
+  const markNotificationRead = async (notice) => {
+    if (!notice.read_at) {
+      const {error}=await supabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('id',notice.id);
+      if(error){setFormMessage(error.message);return;}
+      setCustomerNotifications(rows=>rows.map(row=>row.id===notice.id?{...row,read_at:new Date().toISOString()}:row));
+    }
+  };
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); setPage('home'); setCurrentUser(null); };
 
   useEffect(() => {
@@ -326,7 +370,7 @@ function App() {
   if (page === 'admin' && currentUser && isAdmin) return <AdminPortal user={currentUser} onBack={()=>setPage('account')} onSignOut={signOut}/>;
   if (page === 'account' && currentUser) return <div className="app-shell customer-shell">
     <header className="header customer-header"><a className="brand" href="#" onClick={(e)=>{e.preventDefault();setPage('home');}}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>CUSTOMER PORTAL</small></span></a><div className="customer-user"><span>{currentUser.email}</span>{isAdmin && <button className="outline-btn" onClick={()=>{setPage("admin");loadAdminData();}}>Admin dashboard</button>}<button className="outline-btn" onClick={()=>setPage("home")}>Browse website</button><button className="outline-btn" onClick={installApp}>{installAvailable ? "Install app" : "Install"}</button><button className="outline-btn" onClick={signOut}>Sign out</button></div></header>
-    <nav className="customer-work-nav" aria-label="Customer services">{[['Overview','overview'],['Add funds','deposits'],['Send transfer','transfers'],['Payout tracking','payouts'],['Beneficiaries','beneficiaries'],['KYC','kyc'],['Wallet activity','activity']].map(([label,id])=><button key={id} onClick={()=>document.getElementById('customer-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})}>{label}</button>)}</nav>
+    <nav className="customer-work-nav" aria-label="Customer services">{[['Overview','overview'],['Add funds','deposits'],['Send transfer','transfers'],['Payout tracking','payouts'],['Beneficiaries','beneficiaries'],['KYC','kyc'],['Wallet activity','activity'],['Notifications','notifications'],['Support','support']].map(([label,id])=><button key={id} onClick={()=>document.getElementById('customer-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})}>{label}</button>)}</nav>
     <main className="customer-main">
       <div className="customer-welcome" id="customer-overview">
         <div className="eyebrow">DUBAI EXCHANGE · CUSTOMER WORKSPACE</div>
@@ -339,7 +383,7 @@ function App() {
         <article><small>DEPOSIT REQUESTS</small><b>{fundRequests.length}</b><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></article>
         <article><small>TRANSFERS / PAYOUTS</small><b>{transferHistory.length}</b><span>{transferHistory.filter(x=>!['paid','rejected','cancelled','refunded'].includes(x.status)).length} in progress</span></article>
       </section>
-      <div className="customer-quick-actions"><button onClick={()=>document.getElementById('customer-deposits')?.scrollIntoView({behavior:'smooth'})}>+ Add funds</button><button onClick={()=>document.getElementById('customer-transfers')?.scrollIntoView({behavior:'smooth'})}>Send a transfer</button><button onClick={()=>document.getElementById('customer-payouts')?.scrollIntoView({behavior:'smooth'})}>Track payout</button></div>
+      <div className="customer-quick-actions"><button onClick={()=>document.getElementById('customer-deposits')?.scrollIntoView({behavior:'smooth'})}>+ Add funds</button><button onClick={()=>document.getElementById('customer-transfers')?.scrollIntoView({behavior:'smooth'})}>Send a transfer</button><button onClick={()=>document.getElementById('customer-payouts')?.scrollIntoView({behavior:'smooth'})}>Track payout</button><button onClick={()=>document.getElementById('customer-notifications')?.scrollIntoView({behavior:'smooth'})}>Notifications · {customerNotifications.filter(x=>!x.read_at).length} new</button></div>
       {formMessage && <div className="portal-message" role="status">{formMessage}</div>}
       <section className="portal-card" id="customer-kyc">
         <div className="portal-card-heading">
@@ -415,12 +459,39 @@ function App() {
         <section className="portal-card" id="customer-payouts">
           <div className="portal-card-heading"><div><div className="eyebrow">PAYOUT STATUS</div><h2>Transfers and beneficiary payouts</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
           {transferHistory.length ? transferHistory.map(t=>{const b=beneficiaries.find(x=>x.id===t.beneficiary_id);return <div className="saved-row" key={t.id}><span><b>{t.reference}</b><small>{b?.full_name||'Beneficiary'} · {b?.country||t.receive_currency} · {new Date(t.created_at).toLocaleString()}</small><small>Send AED {Number(t.send_amount).toFixed(2)} · Payout {Number(t.receive_amount).toLocaleString('en-US',{maximumFractionDigits:2})} {t.receive_currency}</small></span><span><b className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</b></span></div>}) : <div className="portal-status-copy"><p>No payout requests yet. Submit a transfer to start a beneficiary payout.</p></div>}
+          {transferHistory.length>0&&<form className="portal-form service-request-form" onSubmit={submitTransferServiceRequest}>
+            <h3>Request a transfer change or cancellation</h3>
+            <div className="portal-grid">
+              <label>Transfer<select required value={serviceForm.transfer_id} onChange={e=>setServiceForm({...serviceForm,transfer_id:e.target.value})}><option value="">Select transfer</option>{transferHistory.filter(t=>!['paid','completed','cancelled','rejected','refunded'].includes(t.status)).map(t=><option key={t.id} value={t.id}>{t.reference} · AED {Number(t.send_amount).toFixed(2)} · {t.status}</option>)}</select></label>
+              <label>Request type<select value={serviceForm.request_type} onChange={e=>setServiceForm({...serviceForm,request_type:e.target.value})}><option value="cancellation">Cancellation request</option><option value="change">Change request</option></select></label>
+              <label className="wide-field">Details<textarea required minLength="10" maxLength="3000" rows="3" value={serviceForm.details} onChange={e=>setServiceForm({...serviceForm,details:e.target.value})} placeholder="Explain what you want operations to review"/></label>
+            </div>
+            <button className="gold-btn" disabled={busy||!serviceForm.transfer_id}>{busy?'Submitting…':'Submit service request'} <ArrowRight size={16}/></button>
+            <p className="portal-intro-copy">This creates a request for operations review. It does not automatically stop a payout or release wallet funds.</p>
+          </form>}
+          {transferServiceRequests.length>0&&<div className="saved-list"><h3>Transfer service requests</h3>{transferServiceRequests.map(row=><div className="saved-row" key={row.id}><span><b>{row.request_type==='cancellation'?'Cancellation':'Change'} request</b><small>{row.details}</small><small>{row.admin_response||'Awaiting operations response'}</small></span><span><b className={'status-pill '+row.status}>{String(row.status).replaceAll('_',' ')}</b></span></div>)}</div>}
         </section>
         <section className="portal-card" id="customer-activity">
           <div className="portal-card-heading"><div><div className="eyebrow">ACCOUNT LEDGER</div><h2>Wallet activity</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
           {walletTransactions.length?walletTransactions.map(tx=><div className="saved-row" key={tx.id}><span><b>{tx.description||String(tx.transaction_type||'wallet activity').replaceAll('_',' ')}</b><small>{tx.reference_code||'—'} · {new Date(tx.created_at).toLocaleString()}</small></span><span><b>{tx.transaction_type==='credit'?'+':'−'} AED {Number(tx.amount).toFixed(2)}</b><small>{tx.transaction_type}</small></span></div>):<p className="portal-intro-copy">No wallet activity recorded yet.</p>}
         </section>
       </>}
+      <section className="portal-card" id="customer-notifications">
+        <div className="portal-card-heading"><div><div className="eyebrow">ACCOUNT UPDATES</div><h2>Notifications</h2></div><button className="outline-btn" onClick={()=>loadCustomerData(currentUser)}>Refresh</button></div>
+        {customerNotifications.length?customerNotifications.map(n=><button type="button" className={'customer-notice '+(n.read_at?'read':'unread')} key={n.id} onClick={()=>markNotificationRead(n)}><span><b>{n.title}</b><small>{n.body}</small><small>{new Date(n.created_at).toLocaleString()}</small></span>{!n.read_at&&<i>NEW</i>}</button>):<p className="portal-intro-copy">No notifications yet. Transfer, deposit and KYC updates will appear here when operations records them.</p>}
+      </section>
+      <section className="portal-card" id="customer-support">
+        <div className="portal-card-heading"><div><div className="eyebrow">CUSTOMER CARE</div><h2>Help and support</h2></div></div>
+        <form className="portal-form" onSubmit={submitSupportComplaint}>
+          <div className="portal-grid">
+            <label>Category<select value={supportForm.category} onChange={e=>setSupportForm({...supportForm,category:e.target.value})}><option>Transfer</option><option>Deposit</option><option>KYC</option><option>Beneficiary</option><option>Account</option><option>Other</option></select></label>
+            <label>Subject<input required minLength="4" maxLength="160" value={supportForm.subject} onChange={e=>setSupportForm({...supportForm,subject:e.target.value})} placeholder="Brief subject"/></label>
+            <label className="wide-field">Message<textarea required minLength="10" maxLength="5000" rows="4" value={supportForm.message} onChange={e=>setSupportForm({...supportForm,message:e.target.value})} placeholder="Describe how we can help"/></label>
+          </div>
+          <button className="gold-btn" disabled={busy}>{busy?'Submitting…':'Submit support request'} <ArrowRight size={16}/></button>
+        </form>
+        <div className="saved-list"><h3>Your support requests</h3>{supportComplaints.length?supportComplaints.map(row=><div className="saved-row" key={row.id}><span><b>{row.subject}</b><small>{row.category} · {new Date(row.created_at).toLocaleString()}</small><small>{row.admin_response||'Awaiting support response'}</small></span><span><b className={'status-pill '+row.status}>{String(row.status).replaceAll('_',' ')}</b></span></div>):<p className="portal-intro-copy">No support requests submitted.</p>}</div>
+      </section>
       <p className="portal-footnote">KYC is not required to browse public exchange rates and destination information. Only upload your own valid identity document. Never upload card PINs, passwords or one-time codes.</p>
     </main></div>;
   return <div className="app-shell">
