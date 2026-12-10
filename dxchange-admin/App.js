@@ -16,8 +16,8 @@ function Pill({ status }) {
   const color = good ? '#267451' : bad ? '#AD493F' : '#9A7025';
   return <View style={[styles.pill,{backgroundColor:color+'18'}]}><Text style={{color,fontWeight:'800',fontSize:10,textTransform:'capitalize'}}>{String(status || 'pending').replaceAll('_',' ')}</Text></View>;
 }
-function Field({ label, value, onChangeText, placeholder }) {
-  return <View style={styles.field}><Text style={styles.fieldLabel}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder || label} placeholderTextColor="#9AA39F" style={styles.input}/></View>;
+function Field({ label, value, onChangeText, placeholder, secure = false }) {
+  return <View style={styles.field}><Text style={styles.fieldLabel}>{label}</Text><TextInput value={value} onChangeText={onChangeText} placeholder={placeholder || label} placeholderTextColor="#9AA39F" secureTextEntry={secure} style={styles.input}/></View>;
 }
 function Empty({ text }) { return <View style={styles.empty}><Text style={styles.muted}>{text}</Text></View>; }
 function money(value) { return 'AED ' + Number(value || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2}); }
@@ -172,7 +172,7 @@ export default function App() {
     <Text style={styles.loginTitle}>DXCHANGE <Text style={{color:GOLD}}>ADMIN</Text></Text>
     <Text style={styles.loginSub}>Secure operations console</Text>
     <Field label="ADMINISTRATOR EMAIL" value={email} onChangeText={setEmail} placeholder="admin@company.com"/>
-    <Field label="PASSWORD" value={password} onChangeText={setPassword} placeholder="Password"/>
+    <Field label="PASSWORD" value={password} onChangeText={setPassword} placeholder="Password" secure/>
     {error ? <Text style={styles.error}>{error}</Text> : null}
     <Button title={busy ? 'Signing in…' : 'Secure administrator login'} onPress={login} disabled={busy}/>
     <Text style={styles.loginFoot}>Administrator access only. Customer registration is not available in this application.</Text>
