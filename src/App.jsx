@@ -335,38 +335,41 @@ function App() {
     let cancelled = false;
     const loadRates = async () => {
       try {
-        const [ratesResponse, currenciesResponse] = await Promise.all([
-          fetch('https://api.exchangerate.dev/v1/latest/AED'),
-          fetch('https://api.exchangerate.dev/v1/currencies'),
-        ]);
-        if (!ratesResponse.ok) throw new Error(ratesResponse.status === 429 ? 'Rate service is busy. Please try again shortly.' : 'Unable to load exchange rates.');
-        const ratesData = await ratesResponse.json();
-        if (ratesData.result !== 'success' || !ratesData.rates) throw new Error(ratesData.message || 'Exchange-rate data is temporarily unavailable.');
-        let metadata = [];
-        if (currenciesResponse.ok) {
-          const currencyData = await currenciesResponse.json();
-          const raw = currencyData.currencies || currencyData.data || currencyData;
-          metadata = Array.isArray(raw) ? raw : Object.entries(raw || {}).map(([code, value]) => typeof value === 'string' ? { code, name: value } : { code, ...value });
-        }
-        const names = new Map(metadata.map(item => [item.code || item.currency, item.name || item.display_name || item.code]));
-        const displayNames = new Intl.DisplayNames(['en'], { type: 'currency' });
-        const codes = Object.keys(ratesData.rates).filter(code => /^[A-Z]{3}$/.test(code));
-        const list = codes.map(code => ({ code, name: names.get(code) || (() => { try { return displayNames.of(code) || code; } catch { return code; } })(), flag: currencyFlags[code] || '🌐' }));
-        list.sort((a, b) => { const ai = popularCodes.indexOf(a.code), bi = popularCodes.indexOf(b.code); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi) || a.code.localeCompare(b.code); });
+        if (!supabase) throw new Error('Exchange-rate service is not configured.');
+        const { data, error } = await supabase
+          .from('fx_rates')
+          .select('to_currency,rate,provider_updated_at,fetched_at')
+          .eq('from_currency','AED')
+          .eq('is_active',true)
+          .order('to_currency');
+        if (error) throw error;
+        const rows = data || [];
+        if (!rows.length) throw new Error('Automated reference rates are temporarily unavailable.');
+        const rateMap = Object.fromEntries(rows.map(row => [row.to_currency, Number(row.rate)]));
+        const metadata = new Map(initialCurrencies.map(item => [item.code, item.name]));
+        const supported = [
+          ['INR','Indian Rupee'],['PKR','Pakistani Rupee'],['NPR','Nepalese Rupee'],['BDT','Bangladeshi Taka'],
+          ['EGP','Egyptian Pound'],['PHP','Philippine Peso'],['LKR','Sri Lankan Rupee'],['IDR','Indonesian Rupiah'],
+          ['THB','Thai Baht'],['VND','Vietnamese Dong'],['UGX','Ugandan Shilling'],['GHS','Ghanaian Cedi'],
+          ['KES','Kenyan Shilling'],['MAD','Moroccan Dirham']
+        ];
+        const list = supported.filter(([code]) => rateMap[code] > 0)
+          .map(([code,name]) => ({code,name,flag:currencyFlags[code]||'🌐'}));
+        const latest = rows.map(row => row.provider_updated_at).filter(Boolean).sort().at(-1);
         if (!cancelled) {
-          setLiveRates({ AED: 1, ...ratesData.rates });
+          setLiveRates({AED:1,...rateMap});
           setCurrencies(list.length ? list : initialCurrencies);
-          setRatesUpdatedAt(ratesData.data_updated_at || ratesData.timestamp || '');
+          setRatesUpdatedAt(latest || rows[0]?.fetched_at || '');
           setRatesError('');
         }
       } catch (error) {
-        if (!cancelled) setRatesError(error.message || 'Could not load exchange rates.');
+        if (!cancelled) setRatesError(error.message || 'Could not load reference exchange rates.');
       } finally {
         if (!cancelled) setRatesLoading(false);
       }
     };
     loadRates();
-    const refresh = setInterval(loadRates, 15 * 60 * 1000);
+    const refresh = setInterval(loadRates, 5 * 60 * 1000);
     return () => { cancelled = true; clearInterval(refresh); };
   }, []);
   const selected = currencies.find(c => c.code === currency) || currencies[0];
