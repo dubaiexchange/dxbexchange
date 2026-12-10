@@ -113,6 +113,10 @@ export default function App() {
   const [adminTransfers,setAdminTransfers] = useState([]);
   const [adminFunds,setAdminFunds] = useState([]);
   const [adminKycs,setAdminKycs] = useState([]);
+  const [adminProfiles,setAdminProfiles] = useState({});
+  const [adminBeneficiaries,setAdminBeneficiaries] = useState({});
+  const [adminFundProofs,setAdminFundProofs] = useState({});
+  const [adminKycDocs,setAdminKycDocs] = useState({});
   const [adminRefs,setAdminRefs] = useState({});
   const [adminNotes,setAdminNotes] = useState({});
   
@@ -225,7 +229,23 @@ export default function App() {
       supabase.from('kyc_submissions').select('*').order('submitted_at',{ascending:false}).limit(100)
     ]);
     const err=[t,f,k].find(x=>x.error); if(err){setMessage('Admin queue: '+err.error.message);return;}
-    setAdminTransfers(t.data||[]);setAdminFunds(f.data||[]);setAdminKycs(k.data||[]);
+    const transfers=t.data||[], funds=f.data||[], kycs=k.data||[];
+    const userIds=[...new Set([...transfers.map(x=>x.user_id),...funds.map(x=>x.user_id),...kycs.map(x=>x.user_id)])];
+    const beneficiaryIds=[...new Set(transfers.map(x=>x.beneficiary_id).filter(Boolean))];
+    const [profiles,beneficiaries]=await Promise.all([
+      userIds.length?supabase.from('profiles').select('*').in('id',userIds):Promise.resolve({data:[]}),
+      beneficiaryIds.length?supabase.from('beneficiaries').select('*').in('id',beneficiaryIds):Promise.resolve({data:[]})
+    ]);
+    if(profiles.error||beneficiaries.error)setMessage('Admin customer details: '+(profiles.error?.message||beneficiaries.error?.message));
+    setAdminProfiles(Object.fromEntries((profiles.data||[]).map(x=>[x.id,x])));
+    setAdminBeneficiaries(Object.fromEntries((beneficiaries.data||[]).map(x=>[x.id,x])));
+    const [fundProofPairs,kycDocPairs]=await Promise.all([
+      Promise.all(funds.filter(x=>x.proof_path).map(async x=>{const {data,error}=await supabase.storage.from('funding-proofs').createSignedUrl(x.proof_path,900);return [x.id,error?null:data?.signedUrl||null];})),
+      Promise.all(kycs.filter(x=>x.document_path).map(async x=>{const {data,error}=await supabase.storage.from('customer-kyc').createSignedUrl(x.document_path,900);return [x.id,error?null:data?.signedUrl||null];}))
+    ]);
+    setAdminFundProofs(Object.fromEntries(fundProofPairs.filter(x=>x[1])));
+    setAdminKycDocs(Object.fromEntries(kycDocPairs.filter(x=>x[1])));
+    setAdminTransfers(transfers);setAdminFunds(funds);setAdminKycs(kycs);
   };
   useEffect(()=>{if(isAdmin){setTab('Approve KYC');loadAdminQueues();}else{setTab('Home');}},[isAdmin]);
   const adminTransferAction = (item,status) => Alert.alert('Confirm transfer update','Set '+item.reference+' to '+status+'?',[
@@ -423,7 +443,8 @@ export default function App() {
         {adminKycs.length?adminKycs.map(item=><Card key={item.id}>
           <Text style={styles.detailTitle}>{item.full_name} · {item.status}</Text>
           <Text style={styles.detailHint}>{item.nationality} · {item.id_type} · {item.id_number}</Text>
-          <Text style={styles.detailHint}>Document: {item.document_path||'Not attached'}</Text>
+          <Text style={styles.detailHint}>Identity document: {item.document_path?'Uploaded':'Not attached'}</Text>
+          {adminKycDocs[item.id] ? <Button title="Open identity document" secondary onPress={()=>Linking.openURL(adminKycDocs[item.id])}/> : null}
           {item.status==='pending'&&<>
             <Button title="Approve KYC" onPress={()=>adminKycAction(item,'approved')}/>
             <Button title="Reject KYC" secondary onPress={()=>adminKycAction(item,'rejected')}/>
@@ -435,9 +456,11 @@ export default function App() {
         <Button title="Refresh deposit queue" secondary onPress={loadAdminQueues}/>
         {adminFunds.length?adminFunds.map(item=><Card key={item.id}>
           <Text style={styles.detailTitle}>{item.reference_code||item.id} · {item.status}</Text>
-          <Text style={styles.detailHint}>AED {item.amount} · {item.funding_method} · {item.user_id}</Text>
+          <Text style={styles.detailHint}>Customer: {adminProfiles[item.user_id]?.full_name||item.user_id}</Text>
+          <Text style={styles.detailHint}>AED {Number(item.amount).toFixed(2)} · {item.funding_method}</Text>
           <Text style={styles.detailHint}>Reference: {item.reference_note||'Not provided'}</Text>
-          <Text style={styles.detailHint}>Receipt: {item.proof_path||'Not attached'}</Text>
+          <Text style={styles.detailHint}>Receipt: {item.proof_path?'Uploaded':'Not attached'}</Text>
+          {adminFundProofs[item.id] ? <Button title="Open payment receipt" secondary onPress={()=>Linking.openURL(adminFundProofs[item.id])}/> : null}
           {['pending','under_review'].includes(item.status)&&<>
             <Button title="Mark under review" secondary onPress={()=>adminFundAction(item,'under_review')}/>
             <Button title="Verify payment & credit wallet" onPress={()=>adminFundAction(item,'accepted')}/>
@@ -450,8 +473,10 @@ export default function App() {
         <Button title="Refresh transfer queue" secondary onPress={loadAdminQueues}/>
         {adminTransfers.length?adminTransfers.map(item=><Card key={item.id}>
           <Text style={styles.detailTitle}>{item.reference} · {item.status}</Text>
-          <Text style={styles.detailHint}>Customer {item.user_id}</Text>
-          <Text style={styles.detailHint}>AED {Number(item.send_amount).toFixed(2)} → {Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text>
+          <Text style={styles.detailHint}>Customer: {adminProfiles[item.user_id]?.full_name||item.user_id}</Text>
+          <Text style={styles.detailHint}>AED {Number(item.send_amount).toFixed(2)} → {Number(item.receive_amount).toLocaleString()} {item.receive_currency} · Fee AED {Number(item.fee||0).toFixed(2)}</Text>
+          <Text style={styles.detailHint}>Beneficiary: {adminBeneficiaries[item.beneficiary_id]?.full_name||'Details unavailable'}</Text>
+          <Text style={styles.detailHint}>Bank: {adminBeneficiaries[item.beneficiary_id]?.bank_name||'—'} · Account: {adminBeneficiaries[item.beneficiary_id]?.account_or_wallet||'—'}</Text>
           {['pending','under_review'].includes(item.status)&&<Button title="Move to processing" onPress={()=>adminTransferAction(item,'processing')}/>}
           {['pending','under_review','processing'].includes(item.status)&&<>
             <Field label="Actual payout UTR / reference" value={adminRefs[item.id]||''} onChangeText={v=>setAdminRefs(p=>({...p,[item.id]:v}))}/>
