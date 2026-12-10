@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './lib/supabase';
-import {RefreshCw,Search,LogOut,ArrowLeft,CheckCircle2,AlertTriangle,ClipboardList,Wallet,Users,ShieldCheck,FileText,Copy} from 'lucide-react';
+import {RefreshCw,Search,LogOut,ArrowLeft,CheckCircle2,AlertTriangle,ClipboardList,Wallet,Users,ShieldCheck,FileText,Copy,TrendingUp} from 'lucide-react';
+
+const payoutCurrencies=[['India','INR'],['Pakistan','PKR'],['Philippines','PHP'],['Bangladesh','BDT'],['Nepal','NPR'],['Sri Lanka','LKR']];
 import './admin.css';
 
 const money=v=>'AED '+Number(v||0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -11,11 +13,16 @@ export default function AdminPortal({user,onBack,onSignOut}){
  const [review,setReview]=useState({identity_verified:false,beneficiary_details_verified:false,source_of_funds_verified:false,transfer_purpose_verified:false,sanctions_result:'not_checked',pep_result:'not_checked',adverse_media_result:'not_checked',risk_rating:'unassessed',decision:'pending',review_notes:''});
  const [payout,setPayout]=useState({payout_channel:'bank_transfer',payout_reference:'',evidence_note:''});
  const [kyc,setKyc]=useState({});
+ const [fxRates,setFxRates]=useState([]),[fxCurrency,setFxCurrency]=useState('INR'),[fxValue,setFxValue]=useState(''),[fxBusy,setFxBusy]=useState(false);
  const load=async()=>{
   if(!supabase)return;
   setBusy(true);setMessage('');
   // Load wallet deposits independently so a transfer-queue error cannot hide customer deposits.
-  const fr=await supabase.from('fund_requests').select('*').order('created_at',{ascending:false});
+  const [fr,fx]=await Promise.all([
+   supabase.from('fund_requests').select('*').order('created_at',{ascending:false}),
+   supabase.from('fx_rates').select('*').eq('from_currency','AED').order('to_currency')
+  ]);
+  if(fx.error){setFxRates([]);setMessage('FX rates could not be loaded: '+fx.error.message);}else setFxRates(fx.data||[]);
   if(fr.error){setFundRequests([]);setMessage('Deposits could not be loaded: '+fr.error.message);}
   else {setFundRequests(fr.data||[]);}
   // Customer profile rows are private to their owners under current RLS; deposit visibility must not depend on this lookup.
@@ -42,6 +49,18 @@ export default function AdminPortal({user,onBack,onSignOut}){
   setBusy(false);
  };
  useEffect(()=>{load();},[]);
+ const saveFxRate=async()=>{
+  const rate=Number(fxValue);
+  if(!Number.isFinite(rate)||rate<=0){setMessage('Enter a valid rate greater than zero.');return;}
+  if(!window.confirm('Save the approved payout rate 1 AED = '+rate+' '+fxCurrency+'? This rate will be used for new customer transfer quotes.'))return;
+  setFxBusy(true);setMessage('');
+  const {error}=await supabase.rpc('admin_upsert_fx_rate',{p_to_currency:fxCurrency,p_rate:rate});
+  if(error){setMessage('FX rate was not saved: '+error.message);setFxBusy(false);return;}
+  setMessage('Payout rate saved: 1 AED = '+rate+' '+fxCurrency+'.');setFxValue('');
+  const {data, error:reloadError}=await supabase.from('fx_rates').select('*').eq('from_currency','AED').order('to_currency');
+  if(reloadError)setMessage('Rate saved, but refresh failed: '+reloadError.message);else setFxRates(data||[]);
+  setFxBusy(false);
+ };
  const choose=row=>{
   setSelected(row);
   const r=reviews[row.id];
@@ -118,6 +137,12 @@ export default function AdminPortal({user,onBack,onSignOut}){
   <main className="dx-main"><header className="dx-top"><div><div className="dx-crumb">ADMINISTRATION / TRANSFERS</div><h1>Transfer operations</h1></div><div className="dx-top-actions"><span>{user.email}</span><button onClick={load}><RefreshCw size={16}/> Refresh</button><button onClick={onBack}><ArrowLeft size={16}/> Portal</button><button onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></header>
   <section className="dx-stats"><div><small>Open transfers</small><b>{counts.open}</b></div><div><small>Manual payout processing</small><b>{counts.processing}</b></div><div><small>Paid</small><b>{counts.paid}</b></div><div><small>Rejected</small><b>{counts.rejected}</b></div></section>
   {message&&<div className="dx-message" role="status">{message}</div>}
+  <section className="dx-fx-panel">
+   <div className="dx-fx-heading"><div><div className="dx-crumb">ADMIN CONTROL · CUSTOMER QUOTES</div><h2><TrendingUp size={18}/> Payout exchange rates</h2><p>Enter the approved customer payout rate. Only authorised administrators can save rates.</p></div><span>{fxRates.filter(x=>x.is_active).length} active</span></div>
+   <div className="dx-fx-form"><label>Destination currency<select value={fxCurrency} onChange={e=>{setFxCurrency(e.target.value);const row=fxRates.find(x=>x.to_currency===e.target.value);setFxValue(row?.rate??'');}}>{payoutCurrencies.map(([country,code])=><option key={code} value={code}>{country} · {code}</option>)}</select></label><label>Rate (1 AED =)<input type="number" min="0.000001" step="0.000001" value={fxValue} onChange={e=>setFxValue(e.target.value)} placeholder="Enter approved rate"/></label><button disabled={fxBusy||!fxValue||Number(fxValue)<=0} onClick={saveFxRate}>{fxBusy?'Saving…':'Save payout rate'}</button></div>
+   <div className="dx-fx-list">{payoutCurrencies.map(([country,code])=>{const row=fxRates.find(x=>x.to_currency===code&&x.is_active);return <button key={code} className={fxCurrency===code?'active':''} onClick={()=>{setFxCurrency(code);setFxValue(row?.rate??'');}}><span>{country} · {code}</span><b>{row?Number(row.rate).toLocaleString('en-US',{maximumSignificantDigits:10}):'Not set'}</b><small>{row?'Updated '+date(row.updated_at):'No active rate'}</small></button>})}</div>
+   <small className="dx-hint">Use the rate approved by your treasury / payout partner, not an unverified indicative market rate. Changes affect new transfer quotes; existing transfers keep their recorded rate.</small>
+  </section>
   <section className="dx-queue dx-deposit-queue" style={{marginBottom:22}}>
    <div className="dx-queue-head"><div><h2>Customer deposits</h2><p>Pending wallet top-ups submitted from the mobile app.</p></div><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></div>
    {!fundRequests.length?<div className="dx-empty">No deposit requests found.</div>:fundRequests.map(r=><div key={r.id} className="dx-row" style={{alignItems:'center'}}>
