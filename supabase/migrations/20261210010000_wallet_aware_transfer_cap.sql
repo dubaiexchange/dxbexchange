@@ -1,4 +1,4 @@
--- Dubai Exchange: AED 200–500 transfer requests with a flat AED 10 fee.
+-- Dubai Exchange: AED 490–5,000 transfer requests with a flat AED 10 fee.
 -- Wallet debit = customer send amount + AED 10 (AED 9.52 service fee + AED 0.48 VAT).
 -- The wallet-aware UI caps the send amount at min(AED 500, wallet balance - AED 10).
 -- This function independently enforces the limits and locks the wallet row.
@@ -34,11 +34,11 @@ BEGIN
   END IF;
 
   IF p_send_amount IS NULL THEN
-    RAISE EXCEPTION 'Transfer amount must be between AED 200 and AED 500';
+    RAISE EXCEPTION 'Transfer amount must be between AED 490 and AED 5,000';
   END IF;
 
   v_send_amount := round(p_send_amount, 2);
-  IF v_send_amount < 200 OR v_send_amount > 500 THEN
+  IF v_send_amount < 490 OR v_send_amount > 5000 THEN
     RAISE EXCEPTION 'Transfer amount must be between AED 200 and AED 500';
   END IF;
 
@@ -75,6 +75,9 @@ BEGIN
   v_final_rate := v_base_rate;
   v_receive := round(v_send_amount * v_final_rate, 2);
   v_total_debit := round(v_send_amount + v_fee, 2);
+  IF v_total_debit < 500 THEN
+    RAISE EXCEPTION 'Minimum total wallet transaction is AED 500 including the AED 10 fee';
+  END IF;
 
   SELECT wa.balance INTO v_balance
   FROM public.wallet_accounts wa
