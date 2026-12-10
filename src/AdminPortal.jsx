@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './lib/supabase';
 import {RefreshCw,Search,LogOut,ArrowLeft,CheckCircle2,AlertTriangle,ClipboardList,Wallet,Users,ShieldCheck,FileText,Copy,TrendingUp} from 'lucide-react';
 
-const payoutCurrencies=[['India','INR'],['Pakistan','PKR'],['Philippines','PHP'],['Bangladesh','BDT'],['Nepal','NPR'],['Sri Lanka','LKR']];
+const payoutCurrencies=[['India','INR'],['Pakistan','PKR'],['Nepal','NPR'],['Bangladesh','BDT'],['Egypt','EGP'],['Philippines','PHP'],['Sri Lanka','LKR'],['Indonesia','IDR'],['Thailand','THB'],['Vietnam','VND'],['Uganda','UGX'],['Ghana','GHS'],['Kenya','KES'],['Morocco','MAD']];
 import './admin.css';
 
 const money=v=>'AED '+Number(v||0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2});
