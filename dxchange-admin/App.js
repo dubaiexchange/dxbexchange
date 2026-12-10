@@ -5,7 +5,7 @@ import { supabase } from './src/lib/supabase';
 const NAVY = '#0B1426';
 const GOLD = '#D7B56D';
 const MUTED = '#738078';
-const TABS = ['Overview', 'KYC', 'Deposits', 'Transfers'];
+const TABS = ['Overview', 'KYC', 'Deposits', 'Transfers', 'AED Buy'];
 
 function Button({ title, onPress, secondary = false, danger = false, disabled = false }) {
   return <Pressable disabled={disabled} onPress={onPress} style={[styles.button, secondary && styles.secondaryButton, danger && styles.dangerButton, disabled && { opacity: 0.45 }]}><Text style={[styles.buttonText, secondary && { color: NAVY }, danger && { color: '#A33E36' }]}>{title}</Text></Pressable>;
@@ -37,22 +37,32 @@ export default function App() {
   const [kycs,setKycs] = useState([]);
   const [refs,setRefs] = useState({});
   const [notes,setNotes] = useState({});
+  const [aedSettings,setAedSettings] = useState({price_inr_per_aed:'',is_enabled:false});
+  const [aedAccounts,setAedAccounts] = useState([]);
+  const [aedOrders,setAedOrders] = useState([]);
+  const [aedAccountForm,setAedAccountForm] = useState({bank_name:'',account_holder_name:'',account_number:'',ifsc_code:'',upi_id:'',branch_name:'',instructions:''});
 
   const loadQueues = useCallback(async () => {
     if (!supabase || !session?.user?.id || !authorized) return;
     setRefreshing(true);
     setError('');
     try {
-      const [t,d,k] = await Promise.all([
+      const [t,d,k,as,aa,ao] = await Promise.all([
         supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false}).limit(100),
         supabase.from('fund_requests').select('*').order('created_at',{ascending:false}).limit(100),
         supabase.from('kyc_submissions').select('*').order('submitted_at',{ascending:false}).limit(100),
+        supabase.from('emergency_aed_settings').select('*').eq('id',1).maybeSingle(),
+        supabase.from('emergency_aed_collection_accounts').select('*').order('display_order',{ascending:true}),
+        supabase.from('emergency_aed_orders').select('*').order('created_at',{ascending:false}).limit(100),
       ]);
-      const failed = [t,d,k].find(x => x.error);
+      const failed = [t,d,k,as,aa,ao].find(x => x.error);
       if (failed) throw failed.error;
       setTransfers(t.data || []);
       setDeposits(d.data || []);
       setKycs(k.data || []);
+      setAedSettings(as.data || {price_inr_per_aed:'',is_enabled:false});
+      setAedAccounts(aa.data || []);
+      setAedOrders(ao.data || []);
     } catch (e) {
       setError(e.message || 'Unable to load administrator queues. Check admin permissions and database policies.');
     } finally {
@@ -158,6 +168,54 @@ export default function App() {
     }},
   ]);
 
+  const saveAedSettings = async () => {
+    const price = Number(aedSettings.price_inr_per_aed);
+    if (!Number.isFinite(price) || price <= 0) { Alert.alert('Enter a valid INR price per AED'); return; }
+    setBusy(true);
+    const {error:e} = await supabase.from('emergency_aed_settings').upsert({id:1,price_inr_per_aed:price,is_enabled:!!aedSettings.is_enabled,updated_by:session.user.id,updated_at:new Date().toISOString()},{onConflict:'id'});
+    setBusy(false);
+    if (e) Alert.alert('Could not save AED settings',e.message); else { Alert.alert('Saved','Emergency AED price and availability updated. Existing orders keep their locked price.'); loadQueues(); }
+  };
+
+  const addAedAccount = async () => {
+    if (!aedAccountForm.bank_name.trim() || !aedAccountForm.account_holder_name.trim() || !aedAccountForm.account_number.trim()) { Alert.alert('Missing details','Enter bank name, account holder and account number.'); return; }
+    setBusy(true);
+    const {error:e} = await supabase.from('emergency_aed_collection_accounts').insert({...aedAccountForm,is_active:true,display_order:aedAccounts.length});
+    setBusy(false);
+    if (e) Alert.alert('Could not add account',e.message); else { setAedAccountForm({bank_name:'',account_holder_name:'',account_number:'',ifsc_code:'',upi_id:'',branch_name:'',instructions:''}); loadQueues(); }
+  };
+
+  const toggleAedAccount = async item => {
+    setBusy(true);
+    const {error:e} = await supabase.from('emergency_aed_collection_accounts').update({is_active:!item.is_active,updated_at:new Date().toISOString()}).eq('id',item.id);
+    setBusy(false);
+    if (e) Alert.alert('Could not update account',e.message); else loadQueues();
+  };
+
+  const updateAedOrder = (item,status) => Alert.alert('Update Emergency AED order?', 'Change '+item.reference+' to '+status.replaceAll('_',' ')+'?', [
+    {text:'Cancel',style:'cancel'},
+    {text:'Confirm',onPress:async()=>{
+      setBusy(true);
+      let e = null;
+      if (status === 'delivered') {
+        const result = await supabase.rpc('admin_deliver_emergency_aed_order',{p_order_id:item.id});
+        e = result.error;
+        if (!e && result.data?.credited) {
+          Alert.alert('AED delivered and wallet credited','AED '+Number(result.data.credited_amount).toFixed(2)+' has been added to the customer main wallet.');
+        } else if (!e) {
+          Alert.alert('Already credited','This AED order was already credited. No duplicate wallet credit was made.');
+        }
+      } else {
+        const patch = {status,updated_at:new Date().toISOString()};
+        if (status === 'under_review' || status === 'aed_ready' || status === 'rejected') patch.reviewed_by = session.user.id;
+        const result = await supabase.from('emergency_aed_orders').update(patch).eq('id',item.id);
+        e = result.error;
+      }
+      setBusy(false);
+      if (e) Alert.alert('Order update failed',e.message); else loadQueues();
+    }}
+  ]);
+
   const openPrivateFile = async (bucket,path) => {
     if (!path) { Alert.alert('Document unavailable','No document has been attached to this request.'); return; }
     const {data,error:fileError} = await supabase.storage.from(bucket).createSignedUrl(path,60);
@@ -236,6 +294,42 @@ export default function App() {
           {['pending','submitted','under_review'].includes(item.status) ? <><Field label="ADMIN NOTE" value={notes[item.id] || ''} onChangeText={v=>setNotes(s=>({...s,[item.id]:v}))}/><View style={styles.actions}><View style={{flex:1}}><Button title="Approve / process" onPress={()=>decideTransfer(item,'processing')}/></View><View style={{flex:1}}><Button title="Reject" danger secondary onPress={()=>decideTransfer(item,'rejected')}/></View></View></> : null}
           {['processing','approved'].includes(item.status) ? <><Field label="BANK UTR / PAYOUT REFERENCE" value={refs[item.id] || ''} onChangeText={v=>setRefs(s=>({...s,[item.id]:v}))}/><Field label="PAYOUT EVIDENCE NOTE" value={notes[item.id] || ''} onChangeText={v=>setNotes(s=>({...s,[item.id]:v}))}/><Button title="Confirm beneficiary paid" onPress={()=>confirmPayout(item)}/></> : null}
         </View>) : <Empty text="No transfers found."/>}
+      </>}
+      {tab === 'AED Buy' && <>
+        <Text style={styles.sectionEyebrow}>EMERGENCY AED SERVICE</Text><Text style={styles.pageTitle}>AED buy orders</Text>
+        <Text style={styles.pageSub}>Manage INR collection, the live INR/AED price and customer AED delivery requests.</Text>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Price and service availability</Text>
+          <Field label="INR PRICE FOR 1 AED" value={String(aedSettings.price_inr_per_aed ?? '')} onChangeText={v=>setAedSettings(s=>({...s,price_inr_per_aed:v}))} placeholder="e.g. 23.50"/>
+          <Pressable onPress={()=>setAedSettings(s=>({...s,is_enabled:!s.is_enabled}))} style={styles.queueLink}><Text style={styles.queueTitle}>Emergency AED service {aedSettings.is_enabled ? 'enabled' : 'disabled'}</Text><Pill status={aedSettings.is_enabled ? 'active' : 'disabled'}/></Pressable>
+          <Button title="Save price and availability" onPress={saveAedSettings} disabled={busy}/>
+          <Text style={styles.muted}>Changing the price affects new orders only. Existing orders retain their original price.</Text>
+        </View>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>INR collection bank accounts</Text>
+          {aedAccounts.map(item=><View key={item.id} style={{paddingVertical:10,borderBottomWidth:1,borderBottomColor:'#EEF0EC'}}>
+            <View style={styles.cardTop}><Text style={styles.cardTitle}>{item.bank_name}</Text><Pill status={item.is_active ? 'active' : 'inactive'}/></View>
+            <Info label="ACCOUNT HOLDER" value={item.account_holder_name}/><Info label="ACCOUNT NUMBER" value={item.account_number}/><Info label="IFSC" value={item.ifsc_code}/><Info label="UPI ID" value={item.upi_id}/><Info label="BRANCH" value={item.branch_name}/>
+            <Button title={item.is_active ? 'Deactivate account' : 'Activate account'} secondary onPress={()=>toggleAedAccount(item)} />
+          </View>)}
+          <Text style={styles.sectionTitle}>Add collection account</Text>
+          <Field label="BANK NAME" value={aedAccountForm.bank_name} onChangeText={v=>setAedAccountForm(s=>({...s,bank_name:v}))}/>
+          <Field label="ACCOUNT HOLDER" value={aedAccountForm.account_holder_name} onChangeText={v=>setAedAccountForm(s=>({...s,account_holder_name:v}))}/>
+          <Field label="ACCOUNT NUMBER" value={aedAccountForm.account_number} onChangeText={v=>setAedAccountForm(s=>({...s,account_number:v}))}/>
+          <Field label="IFSC CODE" value={aedAccountForm.ifsc_code} onChangeText={v=>setAedAccountForm(s=>({...s,ifsc_code:v}))}/>
+          <Field label="UPI ID (OPTIONAL)" value={aedAccountForm.upi_id} onChangeText={v=>setAedAccountForm(s=>({...s,upi_id:v}))}/>
+          <Field label="BRANCH (OPTIONAL)" value={aedAccountForm.branch_name} onChangeText={v=>setAedAccountForm(s=>({...s,branch_name:v}))}/>
+          <Field label="PAYMENT INSTRUCTIONS (OPTIONAL)" value={aedAccountForm.instructions} onChangeText={v=>setAedAccountForm(s=>({...s,instructions:v}))}/>
+          <Button title="Add INR collection account" onPress={addAedAccount} disabled={busy}/>
+        </View>
+        <Text style={styles.sectionTitle}>Customer AED orders ({aedOrders.length})</Text>
+        {aedOrders.length ? aedOrders.map(item=><View key={item.id} style={styles.card}>
+          <View style={styles.cardTop}><Text style={styles.cardTitle}>{item.reference || 'AED order'}</Text><Pill status={item.status}/></View>
+          <Info label="CUSTOMER ID" value={item.user_id}/><Info label="INR TO COLLECT" value={'INR '+Number(item.inr_amount || 0).toLocaleString('en-IN')}/><Info label="LOCKED PRICE" value={item.price_inr_per_aed+' INR / AED'}/><Info label="AED TO DELIVER" value={Number(item.aed_amount || 0).toFixed(2)+' AED'}/><Info label="PAYMENT REFERENCE" value={item.payment_reference}/><Info label="CREATED" value={item.created_at ? new Date(item.created_at).toLocaleString() : '—'}/>
+          {['payment_submitted','under_review'].includes(item.status) ? <View style={styles.actions}><View style={{flex:1}}><Button title="Mark AED ready" onPress={()=>updateAedOrder(item,'aed_ready')}/></View><View style={{flex:1}}><Button title="Reject" danger secondary onPress={()=>updateAedOrder(item,'rejected')}/></View></View> : null}
+          {item.status === 'aed_ready' ? <Button title={busy?'Processing delivery…':'Confirm AED delivered'} disabled={busy} onPress={()=>updateAedOrder(item,'delivered')}/> : null}
+          {item.status === 'awaiting_payment' ? <Button title="Mark under review" secondary onPress={()=>updateAedOrder(item,'under_review')}/> : null}
+        </View>) : <Empty text="No Emergency AED orders found."/>}
       </>}
       {refreshing ? <ActivityIndicator color={GOLD} style={{margin:18}}/> : null}
       <Text style={styles.footer}>Dxchange Admin · Restricted operations access</Text>

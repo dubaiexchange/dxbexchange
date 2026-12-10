@@ -2,4 +2,5 @@ node_modules
 dist
 .env
 .env.local
-.DS_Store
+.DS_Storeandroid-app/.env.save
+android-app/.env.save
