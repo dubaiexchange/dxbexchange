@@ -4,6 +4,16 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import { supabase } from './src/lib/supabase';
+import * as Notifications from 'expo-notifications';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
 
 const GOLD = '#D7B56D';
 const NAVY = '#101A18';
@@ -119,6 +129,8 @@ export default function App() {
   const [adminKycDocs,setAdminKycDocs] = useState({});
   const [adminRefs,setAdminRefs] = useState({});
   const [adminNotes,setAdminNotes] = useState({});
+  const [adminCompliance,setAdminCompliance] = useState([]);
+  const [complianceNotes,setComplianceNotes] = useState({});
   
   const [rates,setRates] = useState([]);
   const [tickerRates,setTickerRates] = useState({});
@@ -223,13 +235,15 @@ export default function App() {
 
   const loadAdminQueues = async () => {
     if (!isAdmin) return;
-    const [t,f,k] = await Promise.all([
+    const [t,f,k,c] = await Promise.all([
       supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false}).limit(100),
       supabase.from('fund_requests').select('*').order('created_at',{ascending:false}).limit(100),
-      supabase.from('kyc_submissions').select('*').order('submitted_at',{ascending:false}).limit(100)
+      supabase.from('kyc_submissions').select('*').order('submitted_at',{ascending:false}).limit(100),
+      supabase.from('compliance_reviews').select('*').order('created_at',{ascending:false}).limit(200)
     ]);
-    const err=[t,f,k].find(x=>x.error); if(err){setMessage('Admin queue: '+err.error.message);return;}
+    const err=[t,f,k,c].find(x=>x.error); if(err){setMessage('Admin queue: '+err.error.message);return;}
     const transfers=t.data||[], funds=f.data||[], kycs=k.data||[];
+    setAdminCompliance(c.data||[]);
     const userIds=[...new Set([...transfers.map(x=>x.user_id),...funds.map(x=>x.user_id),...kycs.map(x=>x.user_id)])];
     const beneficiaryIds=[...new Set(transfers.map(x=>x.beneficiary_id).filter(Boolean))];
     const [profiles,beneficiaries]=await Promise.all([
@@ -248,6 +262,61 @@ export default function App() {
     setAdminTransfers(transfers);setAdminFunds(funds);setAdminKycs(kycs);
   };
   useEffect(()=>{if(isAdmin){setTab('Approve KYC');loadAdminQueues();}else{setTab('Home');}},[isAdmin]);
+
+  useEffect(() => {
+    if (!session?.user?.id || !supabase) return;
+    let active = true;
+    const registerPushToken = async () => {
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('transfers', {
+          name: 'Dubai Exchange transfer alerts',
+          importance: Notifications.AndroidImportance.MAX,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: GOLD,
+          sound: 'default',
+        });
+      }
+      const current = await Notifications.getPermissionsAsync();
+      let status = current.status;
+      if (status !== 'granted') {
+        const requested = await Notifications.requestPermissionsAsync({
+          ios: { allowAlert: true, allowBadge: true, allowSound: true },
+        });
+        status = requested.status;
+      }
+      if (status !== 'granted') return;
+      const token = (await Notifications.getExpoPushTokenAsync({
+        projectId: '91938b7c-09e8-4b76-b6df-49820572b89e',
+      })).data;
+      if (!active) return;
+      const {error} = await supabase.from('push_tokens').upsert({
+        user_id: session.user.id,
+        expo_push_token: token,
+        platform: Platform.OS,
+        app_role: isAdmin ? 'admin' : 'customer',
+        last_seen_at: new Date().toISOString(),
+        is_active: true,
+      }, {onConflict:'user_id,expo_push_token'});
+      if (error) setMessage('Push registration: '+error.message);
+    };
+    registerPushToken().catch(error => {
+      if (active) setMessage('Unable to enable push notifications: '+(error.message||'Please check notification permissions.'));
+    });
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(response => {
+      const kind = response.notification.request.content.data?.entity_type;
+      if (isAdmin) {
+        setTab(kind === 'transfer' ? 'Review Transfers' : kind === 'compliance' ? 'Compliance Review' : 'Approve KYC');
+        loadAdminQueues();
+      } else {
+        setTab('Activity');
+        loadData();
+      }
+    });
+    return () => {
+      active = false;
+      responseSubscription.remove();
+    };
+  },[session?.user?.id,isAdmin]);
   const adminTransferAction = (item,status) => Alert.alert('Confirm transfer update','Set '+item.reference+' to '+status+'?',[
     {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
       const {error}=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:item.id,p_status:status,p_admin_notes:'Reviewed in Dubai Exchange admin mode'});
@@ -270,6 +339,20 @@ export default function App() {
       if(error)Alert.alert('Deposit update failed',error.message);else loadAdminQueues();
     }}
   ]);
+  const createComplianceReview = async item => {
+    const {error}=await supabase.from('compliance_reviews').insert({
+      transfer_id:item.id,customer_user_id:item.user_id,screened_by:session.user.id
+    });
+    if(error){Alert.alert('Compliance review could not be started',error.message);return;}
+    await loadAdminQueues();
+  };
+  const saveComplianceField = async (review,patch) => {
+    const {error}=await supabase.from('compliance_reviews').update({
+      ...patch,screened_by:session.user.id,screened_at:new Date().toISOString(),updated_at:new Date().toISOString()
+    }).eq('id',review.id);
+    if(error){Alert.alert('Compliance update failed',error.message);return;}
+    await loadAdminQueues();
+  };
   const adminKycAction = (item,status) => Alert.alert('KYC decision',status==='approved'?'Approve this KYC submission?':'Reject this KYC submission?',[
     {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
       const {error}=await supabase.from('kyc_submissions').update({status,reviewed_at:new Date().toISOString(),review_notes:'Reviewed in Dubai Exchange admin mode'}).eq('id',item.id);
@@ -434,7 +517,7 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
+  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers','Compliance Review'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View><Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Log out" style={{paddingVertical:10,paddingHorizontal:12,borderWidth:1,borderColor:GOLD,borderRadius:10}}><Text style={{color:GOLD,fontWeight:'800',fontSize:12}}>Log out</Text></Pressable></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
@@ -473,6 +556,50 @@ export default function App() {
             <Button title="Reject deposit" secondary onPress={()=>adminFundAction(item,'rejected')}/>
           </>}
         </Card>):<Empty text="No deposits waiting for verification."/>}
+      </>}
+      {tab==='Compliance Review' && isAdmin && <>
+        <Heading eyebrow="ADMIN CONTROL" title={`Compliance Review (${adminTransfers.filter(x=>!['paid','completed','rejected','cancelled','refunded'].includes(x.status)).length})`} subtitle="Complete the manual compliance checklist before confirming payout. Record screening results from your authorised screening source."/>
+        <Card style={{backgroundColor:'#FFF7E8'}}>
+          <Text style={{color:'#805A20',fontWeight:'900'}}>MANUAL SCREENING REQUIRED</Text>
+          <Text style={styles.detailHint}>This checklist records your team's review. It does not perform automatic sanctions, PEP or adverse-media screening.</Text>
+        </Card>
+        {adminTransfers.filter(x=>!['paid','completed','rejected','cancelled','refunded'].includes(x.status)).map(item=>{
+          const review=adminCompliance.find(x=>x.transfer_id===item.id);
+          const flags=[['identity_verified','Identity verified'],['beneficiary_details_verified','Beneficiary details verified'],['source_of_funds_verified','Source of funds verified'],['transfer_purpose_verified','Transfer purpose verified']];
+          const results=[['sanctions_result','Sanctions'],['pep_result','PEP'],['adverse_media_result','Adverse media']];
+          const values=['not_checked','clear','potential_match','confirmed_match','unable_to_check'];
+          const canClear=review && flags.every(([key])=>review[key]) && results.every(([key])=>review[key]==='clear') && ['low','medium'].includes(review.risk_rating);
+          return <Card key={item.id}>
+            <Text style={styles.detailTitle}>{item.reference} · AED {Number(item.send_amount).toFixed(2)}</Text>
+            <Text style={styles.detailHint}>Customer: {adminProfiles[item.user_id]?.full_name||item.user_id} · Status: {item.status}</Text>
+            <Text style={styles.detailHint}>Beneficiary: {adminBeneficiaries[item.beneficiary_id]?.full_name||'Details unavailable'} · {adminBeneficiaries[item.beneficiary_id]?.bank_name||'Bank not available'}</Text>
+            {!review ? <Button title="Start compliance review" onPress={()=>createComplianceReview(item)}/> : <>
+              {flags.map(([key,label])=><Pressable key={key} onPress={()=>saveComplianceField(review,{[key]:!review[key]})} style={{paddingVertical:11,borderBottomWidth:1,borderBottomColor:'#E9ECE8',flexDirection:'row',justifyContent:'space-between'}}>
+                <Text style={styles.body}>{label}</Text><Text style={{fontWeight:'900',color:review[key]?'#167447':'#9B4B32'}}>{review[key]?'VERIFIED ✓':'NOT VERIFIED'}</Text>
+              </Pressable>)}
+              {results.map(([key,label])=><View key={key} style={{marginTop:13}}>
+                <Text style={styles.label}>{label.toUpperCase()} SCREENING RESULT</Text>
+                <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+                  {values.map(value=><Pressable key={value} onPress={()=>saveComplianceField(review,{[key]:value})} style={{paddingHorizontal:9,paddingVertical:8,borderRadius:8,borderWidth:1,borderColor:review[key]===value?GOLD:'#DDE2DD',backgroundColor:review[key]===value?'#F7F1E5':'#FFFFFF'}}>
+                    <Text style={{fontSize:10,fontWeight:'800',color:NAVY}}>{value.replaceAll('_',' ')}</Text>
+                  </Pressable>)}
+                </View>
+              </View>)}
+              <View style={{marginTop:14}}>
+                <Text style={styles.label}>RISK RATING</Text><View style={{flexDirection:'row',gap:8}}>
+                  {['low','medium','high','unassessed'].map(value=><Pressable key={value} onPress={()=>saveComplianceField(review,{risk_rating:value})} style={{padding:10,borderRadius:8,borderWidth:1,borderColor:review.risk_rating===value?GOLD:'#DDE2DD',backgroundColor:review.risk_rating===value?'#F7F1E5':'#FFFFFF'}}><Text style={{fontSize:11,fontWeight:'800',color:NAVY}}>{value.toUpperCase()}</Text></Pressable>)}
+                </View>
+              </View>
+              <Field label="Compliance review notes" value={complianceNotes[review.id]??review.review_notes??''} onChangeText={v=>setComplianceNotes(old=>({...old,[review.id]:v}))} multiline/>
+              <Button title="Save review notes" secondary onPress={()=>saveComplianceField(review,{review_notes:complianceNotes[review.id]??review.review_notes??''})}/>
+              <Text style={styles.detailHint}>Current decision: {review.decision} · Last screened: {new Date(review.screened_at).toLocaleString()}</Text>
+              <Button title="Clear compliance review" disabled={!canClear} onPress={()=>saveComplianceField(review,{decision:'cleared',review_notes:complianceNotes[review.id]??review.review_notes??''})}/>
+              <Button title="Place on hold" secondary onPress={()=>saveComplianceField(review,{decision:'hold',review_notes:complianceNotes[review.id]??review.review_notes??''})}/>
+              <Button title="Escalate for further review" secondary onPress={()=>saveComplianceField(review,{decision:'escalated',review_notes:complianceNotes[review.id]??review.review_notes??''})}/>
+              <Button title="Reject compliance review" secondary onPress={()=>saveComplianceField(review,{decision:'rejected',review_notes:complianceNotes[review.id]??review.review_notes??''})}/>
+            </>}
+          </Card>;
+        })}
       </>}
       {tab==='Review Transfers' && isAdmin && <>
         <Heading eyebrow="ADMIN OPERATIONS" title={`Review Transfers (${adminTransfers.length})`} subtitle="Review remittance requests and confirm payout only after the recipient has been paid."/>
