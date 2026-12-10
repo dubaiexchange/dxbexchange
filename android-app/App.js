@@ -120,6 +120,7 @@ export default function App() {
   const [fundRequests,setFundRequests] = useState([]);
   const [notifications,setNotifications] = useState([]);
   const [isAdmin,setIsAdmin] = useState(false);
+  const [accountResolved,setAccountResolved] = useState(false);
   const [adminTransfers,setAdminTransfers] = useState([]);
   const [adminFunds,setAdminFunds] = useState([]);
   const [adminKycs,setAdminKycs] = useState([]);
@@ -187,6 +188,7 @@ export default function App() {
       } else {
         setIsAdmin(Boolean(admin.data));
       }
+      setAccountResolved(true);
       const testRows = tr.data || [];
       setTickerRates(Object.fromEntries(testRows.map(row => [row.to_currency, Number(row.rate)])));
       setTickerUpdatedAt(testRows[0]?.provider_updated_at || testRows[0]?.fetched_at ? new Date(testRows[0]?.provider_updated_at || testRows[0]?.fetched_at) : null);
@@ -224,7 +226,7 @@ export default function App() {
     loop.start();
     return () => loop.stop();
   },[splashAnim]);
-  useEffect(() => { if (session) loadData(); },[session,loadData]);
+  useEffect(() => { if (session) loadData(); else setAccountResolved(false); },[session,loadData]);
 
   useEffect(() => {
     tickerAnim.setValue(0);
@@ -265,7 +267,7 @@ export default function App() {
   useEffect(()=>{if(isAdmin){setTab('Approve KYC');loadAdminQueues();}else{setTab('Home');}},[isAdmin]);
 
   useEffect(() => {
-    if (!session?.user?.id || !supabase) return;
+    if (!session?.user?.id || !supabase || !accountResolved) return;
     let active = true;
     const registerPushToken = async () => {
       if (Platform.OS === 'android') {
@@ -318,7 +320,7 @@ export default function App() {
       active = false;
       responseSubscription.remove();
     };
-  },[session?.user?.id,isAdmin]);
+  },[session?.user?.id,isAdmin,accountResolved]);
   const adminTransferAction = (item,status) => Alert.alert('Confirm transfer update','Set '+item.reference+' to '+status+'?',[
     {text:'Cancel',style:'cancel'},{text:'Confirm',onPress:async()=>{
       const {error}=await supabase.rpc('admin_process_remittance_transfer',{p_transfer_id:item.id,p_status:status,p_admin_notes:'Reviewed in Dubai Exchange admin mode'});
