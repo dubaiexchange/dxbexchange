@@ -21,6 +21,20 @@ grant select,insert,update,delete on public.push_tokens to authenticated;
 
 alter table public.app_notifications add column if not exists push_sent_at timestamptz;
 
+create or replace function public.is_valid_push_dispatch_secret(p_secret text)
+returns boolean
+language sql
+security definer
+set search_path=''
+as $
+  select exists(
+    select 1 from vault.decrypted_secrets
+    where name='push_dispatch_secret' and decrypted_secret=p_secret
+  );
+$;
+revoke all on function public.is_valid_push_dispatch_secret(text) from public, anon, authenticated;
+grant execute on function public.is_valid_push_dispatch_secret(text) to service_role;
+
 create or replace function public.dispatch_app_notification_push()
 returns trigger
 language plpgsql
