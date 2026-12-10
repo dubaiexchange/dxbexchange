@@ -346,7 +346,6 @@ function App() {
         const rows = data || [];
         if (!rows.length) throw new Error('Automated reference rates are temporarily unavailable.');
         const rateMap = Object.fromEntries(rows.map(row => [row.to_currency, Number(row.rate)]));
-        const metadata = new Map(initialCurrencies.map(item => [item.code, item.name]));
         const supported = [
           ['INR','Indian Rupee'],['PKR','Pakistani Rupee'],['NPR','Nepalese Rupee'],['BDT','Bangladeshi Taka'],
           ['EGP','Egyptian Pound'],['PHP','Philippine Peso'],['LKR','Sri Lankan Rupee'],['IDR','Indonesian Rupiah'],
