@@ -393,6 +393,13 @@ create table if not exists public.emergency_aed_orders (
  payment_reference text,payment_proof_path text,admin_notes text,reviewed_by uuid references auth.users(id),delivered_by uuid references auth.users(id),delivered_at timestamptz,
  created_at timestamptz not null default now(),updated_at timestamptz not null default now()
 );
+alter table public.emergency_aed_orders
+ add column if not exists collection_bank_name text,
+ add column if not exists collection_account_holder_name text,
+ add column if not exists collection_account_number text,
+ add column if not exists collection_ifsc_code text,
+ add column if not exists collection_upi_id text,
+ add column if not exists collection_branch_name text;
 create index if not exists emergency_aed_orders_user_idx on public.emergency_aed_orders(user_id,created_at desc);
 create index if not exists emergency_aed_orders_status_idx on public.emergency_aed_orders(status,created_at);
 alter table public.emergency_aed_settings enable row level security;
@@ -427,7 +434,7 @@ begin
  if not found then raise exception 'Please select an active Dubai Exchange INR receiving bank account';end if;
  if p_inr_amount is null or p_inr_amount<=0 or p_inr_amount>10000000 then raise exception 'Enter a valid INR amount';end if;
  v_aed:=round(p_inr_amount/v_rate,2);
- insert into public.emergency_aed_orders(user_id,collection_account_id,inr_amount,price_inr_per_aed,aed_amount) values(v_user,v_account.id,round(p_inr_amount,2),v_rate,v_aed) returning * into v_order;
+ insert into public.emergency_aed_orders(user_id,collection_account_id,inr_amount,price_inr_per_aed,aed_amount,collection_bank_name,collection_account_holder_name,collection_account_number,collection_ifsc_code,collection_upi_id,collection_branch_name) values(v_user,v_account.id,round(p_inr_amount,2),v_rate,v_aed,v_account.bank_name,v_account.account_holder_name,v_account.account_number,v_account.ifsc_code,v_account.upi_id,v_account.branch_name) returning * into v_order;
  return jsonb_build_object('id',v_order.id,'reference',v_order.reference,'inr_amount',v_order.inr_amount,'price_inr_per_aed',v_rate,'aed_amount',v_aed,'status',v_order.status,'collection_account_id',v_account.id);
 end; $$;
 revoke all on function public.customer_create_emergency_aed_order(numeric,uuid) from public,anon;
