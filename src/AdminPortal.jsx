@@ -12,7 +12,7 @@ export default function AdminPortal({user,onBack,onSignOut}){
  const [rows,setRows]=useState([]),[fundRequests,setFundRequests]=useState([]),[fundProfiles,setFundProfiles]=useState({}),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[search,setSearch]=useState(''),[filter,setFilter]=useState('all'),[profiles,setProfiles]=useState({}),[beneficiaries,setBeneficiaries]=useState({}),[wallets,setWallets]=useState({}),[reviews,setReviews]=useState({}),[payouts,setPayouts]=useState({});
  const [review,setReview]=useState({identity_verified:false,beneficiary_details_verified:false,source_of_funds_verified:false,transfer_purpose_verified:false,sanctions_result:'not_checked',pep_result:'not_checked',adverse_media_result:'not_checked',risk_rating:'unassessed',decision:'pending',review_notes:''});
  const [payout,setPayout]=useState({payout_channel:'bank_transfer',payout_reference:'',evidence_note:''});
- const [kyc,setKyc]=useState({});
+ const [kyc,setKyc]=useState({}),[fundProofUrls,setFundProofUrls]=useState({}),[kycDocumentUrls,setKycDocumentUrls]=useState({});
  const [fxRates,setFxRates]=useState([]),[fxCurrency,setFxCurrency]=useState('INR'),[fxValue,setFxValue]=useState(''),[fxBusy,setFxBusy]=useState(false);
  const [activeSection,setActiveSection]=useState('transfers'),[kycRows,setKycRows]=useState([]),[kycNotes,setKycNotes]=useState({});
  const load=async()=>{
@@ -28,12 +28,11 @@ export default function AdminPortal({user,onBack,onSignOut}){
   if(fx.error){setFxRates([]);setMessage('FX rates could not be loaded: '+fx.error.message);}else setFxRates(fx.data||[]);
   if(fr.error){setFundRequests([]);setMessage('Deposits could not be loaded: '+fr.error.message);}
   else {setFundRequests(fr.data||[]);}
-  // Customer profile rows are private to their owners under current RLS; deposit visibility must not depend on this lookup.
-  setFundProfiles({});
+  const depositRows=fr.data||[];
   const t=await supabase.from('remittance_transfers').select('*').order('created_at',{ascending:false});
   if(t.error){setRows([]);setMessage('Deposits loaded. Transfer queue error: '+t.error.message);setBusy(false);return;}
   const list=t.data||[];setRows(list);
-  const ids=[...new Set(list.map(x=>x.user_id))];
+  const ids=[...new Set([...list.map(x=>x.user_id),...depositRows.map(x=>x.user_id)])];
   const beneIds=[...new Set(list.map(x=>x.beneficiary_id).filter(Boolean))];
   const [p,b,w,c,m,k]=await Promise.all([
    ids.length?supabase.from('profiles').select('*').in('id',ids):Promise.resolve({data:[]}),
@@ -44,6 +43,19 @@ export default function AdminPortal({user,onBack,onSignOut}){
    ids.length?supabase.from('kyc_submissions').select('*').in('user_id',ids):Promise.resolve({data:[]})
   ]);
   setProfiles(Object.fromEntries((p.data||[]).map(x=>[x.id,x])));
+  setFundProfiles(Object.fromEntries((p.data||[]).map(x=>[x.id,x])));
+  const [fundProofPairs,kycDocumentPairs]=await Promise.all([
+   Promise.all(depositRows.filter(x=>x.proof_path).map(async x=>{
+    const {data,error}=await supabase.storage.from('funding-proofs').createSignedUrl(x.proof_path,900);
+    return [x.id,error?null:data?.signedUrl||null];
+   })),
+   Promise.all((kr.data||[]).filter(x=>x.document_path).map(async x=>{
+    const {data,error}=await supabase.storage.from('customer-kyc').createSignedUrl(x.document_path,900);
+    return [x.id,error?null:data?.signedUrl||null];
+   }))
+  ]);
+  setFundProofUrls(Object.fromEntries(fundProofPairs.filter(x=>x[1])));
+  setKycDocumentUrls(Object.fromEntries(kycDocumentPairs.filter(x=>x[1])));
   setBeneficiaries(Object.fromEntries((b.data||[]).map(x=>[x.id,x])));
   setWallets(Object.fromEntries((w.data||[]).map(x=>[x.user_id,x])));
   setReviews(Object.fromEntries((c.data||[]).map(x=>[x.transfer_id,x])));
@@ -164,7 +176,7 @@ export default function AdminPortal({user,onBack,onSignOut}){
   {activeSection==='deposits'&&<section className="dx-queue dx-deposit-queue" style={{marginBottom:22}}>
    <div className="dx-queue-head"><div><h2>Customer deposits</h2><p>Pending wallet top-ups submitted from the mobile app.</p></div><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></div>
    {!fundRequests.length?<div className="dx-empty">No deposit requests found.</div>:fundRequests.map(r=><div key={r.id} className="dx-row" style={{alignItems:'center'}}>
-    <div><b>{r.reference_code}</b><small>{fundProfiles[r.user_id]?.full_name||fundProfiles[r.user_id]?.email||r.user_id}</small><small>{String(r.funding_method||'').replaceAll('_',' ')} · {date(r.created_at)}</small><small>Reference: {r.reference_note||'Not supplied'} · Proof: {r.proof_path?'Uploaded':'Not attached'}</small></div>
+    <div><b>{r.reference_code}</b><small>{fundProfiles[r.user_id]?.full_name||fundProfiles[r.user_id]?.email||r.user_id}</small><small>{String(r.funding_method||'').replaceAll('_',' ')} · {date(r.created_at)}</small><small>Reference: {r.reference_note||'Not supplied'} · Proof: {r.proof_path?'Uploaded':'Not attached'}</small>{fundProofUrls[r.id]&&<a href={fundProofUrls[r.id]} target="_blank" rel="noreferrer">View payment receipt</a>}</div>
     <div className="dx-row-right"><b>{money(r.amount)}</b><span className={'dx-status '+r.status}>{statusLabel(r.status)}</span>
     {['pending','under_review'].includes(r.status)&&<div style={{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}}>
      {r.status==='pending'&&<button disabled={busy} onClick={()=>reviewFundRequest(r,'under_review')}>Review</button>}
@@ -178,7 +190,7 @@ export default function AdminPortal({user,onBack,onSignOut}){
    <div className="dx-queue-head"><div><h2>KYC submissions</h2><p>Review customer identity submissions and record a decision.</p></div><span>{kycRows.filter(x=>["pending","under_review"].includes(x.status)).length} awaiting review</span></div>
    {!kycRows.length?<div className="dx-empty">No KYC submissions found.</div>:kycRows.map(row=><article key={row.id} className="dx-row" style={{display:"block",padding:18}}>
     <div style={{display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><div><b>{row.full_name||"Unnamed customer"}</b><small>{row.nationality||"Nationality not supplied"} · {row.id_type||"ID type not supplied"} · Submitted {date(row.submitted_at)}</small></div><span className={"dx-status "+row.status}>{statusLabel(row.status)}</span></div>
-    <div className="dx-info-grid" style={{marginTop:12}}><div><small>Date of birth</small><b>{row.date_of_birth||"—"}</b></div><div><small>ID number</small><b>{row.id_number||"—"}</b></div><div><small>Mobile</small><b>{[row.mobile_country_code,row.mobile_number].filter(Boolean).join(" ")||"—"}</b></div><div><small>Emirates ID expiry</small><b>{row.emirates_id_expiry_date||"—"}</b></div><div><small>Employer</small><b>{row.employer_name||"—"}</b></div><div><small>Monthly salary</small><b>{row.monthly_salary?money(row.monthly_salary):"—"}</b></div><div><small>Monthly remittance</small><b>{row.monthly_remittance_amount||"—"}</b></div><div><small>Document path</small><b style={{overflowWrap:"anywhere"}}>{row.document_path||"No document path"}</b></div></div>
+    <div className="dx-info-grid" style={{marginTop:12}}><div><small>Date of birth</small><b>{row.date_of_birth||"—"}</b></div><div><small>ID number</small><b>{row.id_number||"—"}</b></div><div><small>Mobile</small><b>{[row.mobile_country_code,row.mobile_number].filter(Boolean).join(" ")||"—"}</b></div><div><small>Emirates ID expiry</small><b>{row.emirates_id_expiry_date||"—"}</b></div><div><small>Employer</small><b>{row.employer_name||"—"}</b></div><div><small>Monthly salary</small><b>{row.monthly_salary?money(row.monthly_salary):"—"}</b></div><div><small>Monthly remittance</small><b>{row.monthly_remittance_amount||"—"}</b></div><div><small>Identity document</small>{kycDocumentUrls[row.id]?<a href={kycDocumentUrls[row.id]} target="_blank" rel="noreferrer">Open secure document</a>:<b>Not available</b>}</div></div>
     <label className="dx-full-label" style={{display:"block",marginTop:12}}>Review notes<textarea rows="2" value={kycNotes[row.id]??row.review_notes??""} onChange={e=>setKycNotes(v=>({...v,[row.id]:e.target.value}))} placeholder="Record checks performed or reason for rejection."/></label>
     <div className="dx-actions" style={{marginTop:10}}><button disabled={busy} onClick={()=>updateKycDecision(row,"under_review")}>Mark under review</button><button disabled={busy} onClick={()=>updateKycDecision(row,"approved")}>Approve KYC</button><button className="danger" disabled={busy} onClick={()=>updateKycDecision(row,"rejected")}>Reject KYC</button></div>
    </article>)}
