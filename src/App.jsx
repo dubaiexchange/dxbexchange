@@ -74,16 +74,12 @@ function App() {
 
     // Resolve administrator membership first. Do not let customer KYC,
     // beneficiary, funding, or wallet queries delay administrator routing.
-    const admin = await supabase
-      .from('admin_users')
-      .select('user_id')
-      .eq('user_id', user.id)
-      .maybeSingle();
+    const admin = await supabase.rpc('is_current_user_admin');
 
     if (admin.error) {
       setIsAdmin(false);
       setFormMessage('Administrator access check failed: ' + admin.error.message);
-    } else if (admin.data) {
+    } else if (admin.data === true) {
       setIsAdmin(true);
       setPage('admin');
       return;
