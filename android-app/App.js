@@ -514,11 +514,12 @@ export default function App() {
     if(error)Alert.alert('Order update failed',error.message);else await loadData();
   };
   const addBeneficiary = async () => {
-    if (!beneName.trim() || !beneAccount.trim()) { Alert.alert('Missing details','Enter beneficiary name and account or wallet number.'); return; }
+    const beneficiaryIdentifier=beneType==='wallet'?(beneWalletId.trim()||beneMobile.trim()):beneAccount.trim();
+    if (!beneName.trim() || !beneficiaryIdentifier) { Alert.alert('Missing details','Enter beneficiary name and bank account number or wallet mobile / ID.'); return; }
     if (busyAction) return;
     setBusyAction(true);
     try {
-      const {error} = await supabase.from('beneficiaries').insert({user_id:session.user.id,full_name:beneName.trim(),country:selectedCountry,payout_method:beneType==='wallet'?'wallet':'bank',account_or_wallet:beneAccount.trim(),bank_name:beneBank.trim() || null,account_holder_name:beneAccountHolder.trim()||beneName.trim(),iban:beneIban.trim()||null,mobile_number:beneMobile.trim()||null,wallet_id:beneWalletId.trim()||null,institution_type:beneType,branch_name:beneBranch.trim()||null,routing_code:beneRouting.trim()||null});
+      const {error} = await supabase.from('beneficiaries').insert({user_id:session.user.id,full_name:beneName.trim(),country:selectedCountry,payout_method:beneType==='wallet'?'wallet':'bank',account_or_wallet:beneficiaryIdentifier,bank_name:beneBank.trim() || null,account_holder_name:beneAccountHolder.trim()||beneName.trim(),iban:beneIban.trim()||null,mobile_number:beneMobile.trim()||null,wallet_id:beneWalletId.trim()||null,institution_type:beneType,branch_name:beneBranch.trim()||null,routing_code:beneRouting.trim()||null});
       if (error) throw error;
       setBeneName(''); setBeneAccount(''); setBeneBank(''); setBeneAccountHolder(''); setBeneIban(''); setBeneMobile(''); setBeneWalletId(''); setBeneRouting(''); setBeneBranch(''); await loadData();
       Alert.alert('Saved','Beneficiary added successfully.');
@@ -747,7 +748,7 @@ export default function App() {
         </>}</Card>
         <Card><Text style={styles.cardTitle}>Beneficiary management</Text>{kyc?.status==='approved' ? <>
           <Field label="Beneficiary full name" value={beneName} onChangeText={setBeneName}/>
-          <Text style={styles.label}>COUNTRY</Text><View style={styles.countryGrid}>{CURRENCIES.map(c=><Pressable key={c.code} onPress={()=>setSelectedCountry(c.country)} style={[styles.countryPill,selectedCountry===c.country && styles.countryPillActive]}><Text>{c.flag} {c.country}</Text></Pressable>)}</View>
+          <Text style={styles.label}>COUNTRY</Text><View style={styles.countryGrid}>{CURRENCIES.map(c=><Pressable key={c.code} onPress={()=>{setSelectedCountry(c.country);setBeneBank('');}} style={[styles.countryPill,selectedCountry===c.country && styles.countryPillActive]}><Text>{c.flag} {c.country}</Text></Pressable>)}</View>
           <Text style={styles.label}>PAYOUT TYPE</Text><View style={styles.countryGrid}>{[['bank','Bank account'],['wallet','Mobile wallet']].map(([v,label])=><Pressable key={v} onPress={()=>{setBeneType(v);setBeneBank('');}} style={[styles.countryPill,beneType===v&&styles.countryPillActive]}><Text>{label}</Text></Pressable>)}</View>
           <Text style={styles.label}>{beneType==='wallet'?'WALLET PROVIDER':'BANK NAME'}</Text><View style={styles.countryGrid}>{payoutInstitutions.filter(x=>x.country===selectedCountry&&(beneType==='wallet'?x.institution_type==='wallet':x.institution_type==='bank'||x.institution_type==='upi')).map(x=><Pressable key={x.id} onPress={()=>setBeneBank(x.name)} style={[styles.countryPill,beneBank===x.name&&styles.countryPillActive]}><Text>{x.name}</Text></Pressable>)}</View>
           <Field label="Account holder name" value={beneAccountHolder} onChangeText={setBeneAccountHolder}/>
