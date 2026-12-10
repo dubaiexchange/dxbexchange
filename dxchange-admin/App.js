@@ -327,7 +327,7 @@ export default function App() {
           <View style={styles.cardTop}><Text style={styles.cardTitle}>{item.reference || 'AED order'}</Text><Pill status={item.status}/></View>
           <Info label="CUSTOMER ID" value={item.user_id}/><Info label="INR TO COLLECT" value={'INR '+Number(item.inr_amount || 0).toLocaleString('en-IN')}/><Info label="LOCKED PRICE" value={item.price_inr_per_aed+' INR / AED'}/><Info label="AED TO DELIVER" value={Number(item.aed_amount || 0).toFixed(2)+' AED'}/><Info label="PAYMENT REFERENCE" value={item.payment_reference}/><Info label="CREATED" value={item.created_at ? new Date(item.created_at).toLocaleString() : '—'}/>
           {['payment_submitted','under_review'].includes(item.status) ? <View style={styles.actions}><View style={{flex:1}}><Button title="Mark AED ready" onPress={()=>updateAedOrder(item,'aed_ready')}/></View><View style={{flex:1}}><Button title="Reject" danger secondary onPress={()=>updateAedOrder(item,'rejected')}/></View></View> : null}
-          {item.status === 'aed_ready' ? <Button title="Confirm AED delivered" onPress={()=>updateAedOrder(item,'delivered')}/> : null}
+          {item.status === 'aed_ready' ? <Button title={busy?'Processing delivery…':'Confirm AED delivered'} disabled={busy} onPress={()=>updateAedOrder(item,'delivered')}/> : null}
           {item.status === 'awaiting_payment' ? <Button title="Mark under review" secondary onPress={()=>updateAedOrder(item,'under_review')}/> : null}
         </View>) : <Empty text="No Emergency AED orders found."/>}
       </>}
