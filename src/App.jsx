@@ -54,7 +54,7 @@ function App() {
   const [formMessage, setFormMessage] = useState('');
   const [kycForm, setKycForm] = useState({ full_name:'', date_of_birth:'', nationality:'', residential_address:'', id_type:'emirates_id', id_number:'' });
   const [kycFile, setKycFile] = useState(null);
-  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank_transfer', branch_name:'', routing_code:'' });
+  const [beneficiaryForm, setBeneficiaryForm] = useState({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'', account_holder_name:'', iban:'', mobile_number:'', wallet_id:'', institution_type:'bank', branch_name:'', routing_code:'' });
   const [emergencyAedSettings,setEmergencyAedSettings]=useState(null);
   const [emergencyAedAccounts,setEmergencyAedAccounts]=useState([]);
   const [emergencyAedOrders,setEmergencyAedOrders]=useState([]);
@@ -473,6 +473,7 @@ function App() {
             </>:<>
               <label>Account number<input required value={beneficiaryForm.account_or_wallet} onChange={e=>setBeneficiaryForm({...beneficiaryForm,account_or_wallet:e.target.value})} placeholder="Bank account number"/></label>
               <label>IBAN (where applicable)<input value={beneficiaryForm.iban} onChange={e=>setBeneficiaryForm({...beneficiaryForm,iban:e.target.value})} placeholder="IBAN"/></label>
+              <label>Recipient mobile number (optional)<input value={beneficiaryForm.mobile_number} onChange={e=>setBeneficiaryForm({...beneficiaryForm,mobile_number:e.target.value})}/></label>
               <label>Branch name (optional)<input value={beneficiaryForm.branch_name} onChange={e=>setBeneficiaryForm({...beneficiaryForm,branch_name:e.target.value})}/></label>
               <label>IFSC / routing / branch code<input value={beneficiaryForm.routing_code} onChange={e=>setBeneficiaryForm({...beneficiaryForm,routing_code:e.target.value})}/></label>
             </>}
