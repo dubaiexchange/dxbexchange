@@ -381,7 +381,7 @@ export default function App() {
   const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
   const rate = rates.find(r=>r.to_currency===currencyCode);
   const fee = amountNum >= 490 && amountNum < 1000 ? 10 : 0;
-  const promoRate = Number(rate?.rate || 0) + (amountNum >= 1000 && (currencyCode==='INR' || currencyCode==='PKR') ? 1 : 0);
+  const promoRate = Number(rate?.rate || 0) + (amountNum >= 800 && (currencyCode==='INR' || currencyCode==='PKR') ? 1 : 0);
   const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
 
   const submitTransfer = async () => {
