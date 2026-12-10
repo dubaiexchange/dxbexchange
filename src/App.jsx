@@ -580,7 +580,7 @@ function App() {
       </section>
 
       <section className="journey">
-        <div className="journey-copy"><div className="eyebrow">MADE TO FEEL EFFORTLESS</div><h2>Every transfer has<br/>a <em>reason.</em></h2><p>Family, new beginnings, opportunities across the world. Whatever brings you here, we believe sending money should feel straightforward.</p><button className="gold-btn" onClick={() => setModal('send')}>Make your next move <ArrowRight size={16}/></button></div>
+        <div className="journey-copy"><div className="eyebrow">MADE TO FEEL EFFORTLESS</div><h2>Every transfer has<br/>a <em>reason.</em></h2><p>Family, new beginnings, opportunities across the world. Whatever brings you here, we believe sending money should feel straightforward.</p><button className="gold-btn" onClick={() => void openTransfer()}>Make your next move <ArrowRight size={16}/></button></div>
         <div className="journey-art"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="globe">◎</div><div className="float-card float-one"><span>🇦🇪</span><b>Dubai</b><small>Sending hub</small></div><div className="float-card float-two"><span>🇮🇳</span><b>India</b><small>Across borders</small></div><div className="route route-one"/><div className="route route-two"/></div>
       </section>
 
