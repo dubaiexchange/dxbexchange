@@ -416,7 +416,8 @@ create policy "Admins manage INR collection accounts" on public.emergency_aed_co
 drop policy if exists "Customers view own emergency AED orders" on public.emergency_aed_orders;
 create policy "Customers view own emergency AED orders" on public.emergency_aed_orders for select to authenticated using(user_id=auth.uid() or exists(select 1 from public.admin_users a where a.user_id=auth.uid()));
 drop policy if exists "Customers create own emergency AED orders" on public.emergency_aed_orders;
-create policy "Customers create own emergency AED orders" on public.emergency_aed_orders for insert to authenticated with check(user_id=auth.uid() and status='awaiting_payment');
+revoke insert on table public.emergency_aed_orders from anon,authenticated;
+grant select,update on table public.emergency_aed_orders to authenticated;
 drop policy if exists "Admins manage emergency AED orders" on public.emergency_aed_orders;
 create policy "Admins manage emergency AED orders" on public.emergency_aed_orders for update to authenticated using(exists(select 1 from public.admin_users a where a.user_id=auth.uid())) with check(exists(select 1 from public.admin_users a where a.user_id=auth.uid()));
 
