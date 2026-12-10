@@ -158,11 +158,18 @@ export default function App() {
         supabase.from('app_notifications').select('*').order('created_at',{ascending:false}).limit(50),
         supabase.from('fx_rates_test').select('*').eq('from_currency','AED').eq('is_test',true).order('to_currency')
       ]);
-      const error = [p,w,k,b,t,wh,f,r,tr].find(x=>x.error);
+      const error = [p,w,k,b,t,wh,f,r,n,tr].find(x=>x.error);
       if (error) setMessage(error.error.message);
       setProfile(p.data || null); setWallet(w.data || null); setKyc(k.data || null);
       setBeneficiaries(b.data || []); setTransfers(t.data || []); setWalletHistory(wh.data || []);
-      setFundRequests(f.data || []); setRates(r.data || []); setIsAdmin(Boolean(admin.data)); setNotifications(n.data || []);
+      setFundRequests(f.data || []); setRates(r.data || []); setNotifications(n.data || []);
+      if (admin.error) {
+        const {data: adminFlag, error: adminCheckError} = await supabase.rpc('is_current_user_admin');
+        if (adminCheckError) setMessage('Administrator access check failed: '+adminCheckError.message);
+        setIsAdmin(adminFlag === true);
+      } else {
+        setIsAdmin(Boolean(admin.data));
+      }
       const testRows = tr.data || [];
       setTickerRates(Object.fromEntries(testRows.map(row => [row.to_currency, Number(row.rate)])));
       setTickerUpdatedAt(testRows[0]?.provider_updated_at || testRows[0]?.fetched_at ? new Date(testRows[0]?.provider_updated_at || testRows[0]?.fetched_at) : null);
@@ -251,6 +258,8 @@ export default function App() {
   ]);
 
   const submitFunds = async () => {
+    if (kyc?.status !== 'approved') { Alert.alert('KYC required','Your identity verification must be approved before requesting wallet funds.'); setTab('Profile'); return; }
+    if (!beneficiaries.length) { Alert.alert('Add a beneficiary','Please add at least one beneficiary before requesting wallet funds.'); setTab('Profile'); return; }
     if (['mbank_fab_cash','botim_p2p','tabby_cash_p2p'].includes(fundMethod)) { Alert.alert('Payment instructions unavailable','This payment method is not ready yet. Please choose another method or contact support.'); return; }
     const n = Number(fundAmount);
     if (!Number.isFinite(n) || n < 200 || n > 5000) { Alert.alert('Deposit limit','Deposits must be between AED 200 and AED 5,000.'); return; }
