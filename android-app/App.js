@@ -691,7 +691,7 @@ export default function App() {
         <View style={styles.detailHeader}><View><Text style={styles.eyebrow}>TRANSFER DETAILS</Text><Text style={styles.detailTitle}>{selectedTransfer?.reference}</Text></View><Pressable onPress={()=>setSelectedTransfer(null)} style={styles.detailClose}><Text style={{fontSize:20,fontWeight:'900'}}>×</Text></Pressable></View>
         {selectedTransfer&&<ScrollView showsVerticalScrollIndicator={false}>
           <View style={styles.detailStatus}><Text style={styles.detailLabel}>CURRENT STATUS</Text><StatusPill status={selectedTransfer.status}/></View>
-          <DetailLine label="Date submitted" value={selectedTransfer.created_at?new Date(selectedTransfer.created_at).toLocaleString():'—'}/>
+          <DetailLine label="Date submitted" value={selectedTransfer.created_at?new Date(selectedTransfer.created_at).toLocaleString():'—'}/><DetailLine label="Maximum completion time" value={'Within 4 hours · '+new Date(selectedTransfer.expected_completion_at||new Date(new Date(selectedTransfer.created_at).getTime()+4*60*60*1000)).toLocaleString()}/>
           <DetailLine label="You sent" value={'AED '+Number(selectedTransfer.send_amount||0).toFixed(2)}/>
           <DetailLine label="Recipient receives" value={Number(selectedTransfer.receive_amount||0).toLocaleString()+' '+(selectedTransfer.receive_currency||'')}/>
           <DetailLine label="Exchange rate" value={'1 AED = '+Number(selectedTransfer.exchange_rate||0).toLocaleString()+' '+(selectedTransfer.receive_currency||'')}/>
@@ -721,7 +721,7 @@ function StatusPill({status}) {
   return <View style={[styles.statusPill,{backgroundColor:color+'18'}]}><Text style={{color,fontWeight:'800',fontSize:11,textTransform:'capitalize'}}>{String(status||'pending').replaceAll('_',' ')}</Text></View>;
 }
 function TransferRow({item,onPress}) {
-  return <Pressable onPress={onPress} style={styles.transferCard}><View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference}</Text><StatusPill status={item.status}/></View><Text style={styles.rowSub}>{item.receive_currency} · {new Date(item.created_at).toLocaleDateString()} · Tap to view details</Text><View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.send_amount).toFixed(2)}</Text><Text style={styles.transferReceive}>→ {Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text></View></Pressable>;
+  return <Pressable onPress={onPress} style={styles.transferCard}><View style={styles.transferTop}><Text style={styles.rowTitle}>{item.reference}</Text><StatusPill status={item.status}/></View><Text style={styles.rowSub}>{item.receive_currency} · Within 4 hours · {new Date(item.created_at).toLocaleDateString()} · Tap for details</Text><View style={styles.transferBottom}><Text style={styles.transferSend}>AED {Number(item.send_amount).toFixed(2)}</Text><Text style={styles.transferReceive}>→ {Number(item.receive_amount).toLocaleString()} {item.receive_currency}</Text></View></Pressable>;
 }
 function DetailLine({label,value}) { return <View style={styles.detailLine}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{String(value??'—')}</Text></View>; }
 function Empty({text}) { return <View style={styles.empty}><Text style={styles.emptyText}>{text}</Text></View>; }
