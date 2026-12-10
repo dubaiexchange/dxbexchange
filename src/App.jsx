@@ -40,6 +40,10 @@ function App() {
   const [page, setPage] = useState('home');
   const [kycRecord, setKycRecord] = useState(null);
   const [beneficiaries, setBeneficiaries] = useState([]);
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [transferRates, setTransferRates] = useState([]);
+  const [transferHistory, setTransferHistory] = useState([]);
+  const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'200' });
   const [fundRequests, setFundRequests] = useState([]);
   const [busy, setBusy] = useState(false);
   const [formMessage, setFormMessage] = useState('');
@@ -53,6 +57,18 @@ function App() {
   const [adminFunds, setAdminFunds] = useState([]);
   const [installPrompt, setInstallPrompt] = useState(null);
   const [installAvailable, setInstallAvailable] = useState(false);
+  const loadTransferData = async (user) => {
+    if (!supabase || !user) return;
+    const [wallet, rates, transfers] = await Promise.all([
+      supabase.from('wallet_accounts').select('balance,currency').eq('user_id', user.id).maybeSingle(),
+      supabase.from('fx_rates').select('from_currency,to_currency,rate,is_active,updated_at').eq('from_currency','AED').eq('is_active',true).order('updated_at',{ascending:false}),
+      supabase.from('remittance_transfers').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(25)
+    ]);
+    setWalletBalance(wallet.data?.balance ?? null);
+    setTransferRates(rates.data || []);
+    setTransferHistory(transfers.data || []);
+    if (wallet.error || rates.error || transfers.error) setFormMessage(wallet.error?.message || rates.error?.message || transfers.error?.message);
+  };
   const loadCustomerData = async (user) => {
     if (!supabase || !user) return;
     const [kyc, bene, funds, admin] = await Promise.all([
@@ -66,6 +82,7 @@ function App() {
     setIsAdmin(Boolean(admin.data));
     if (admin.data) setPage('admin');
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
+    await loadTransferData(user);
   };
   const loadAdminData = async () => {
     if (!supabase || !isAdmin) return;
@@ -162,6 +179,39 @@ function App() {
     if (error) setFormMessage(error.message);
     else { setFormMessage('Beneficiary added successfully.'); setBeneficiaryForm({ full_name:'', country:'India', payout_method:'bank_transfer', account_or_wallet:'', bank_name:'' }); await loadCustomerData(currentUser); }
     setBusy(false);
+  };
+  const submitCustomerTransfer = async (e) => {
+    e.preventDefault();
+    const sendAmount = Number(transferForm.send_amount);
+    const beneficiary = beneficiaries.find(item => item.id === transferForm.beneficiary_id);
+    if (!currentUser || kycRecord?.status !== 'approved') { setFormMessage('Approved KYC is required before initiating a transfer.'); return; }
+    if (!beneficiary) { setFormMessage('Please select a saved beneficiary.'); return; }
+    if (!Number.isFinite(sendAmount) || sendAmount < 200 || sendAmount > 5000) { setFormMessage('Enter an amount between AED 200 and AED 5,000.'); return; }
+    const receiveCurrency = beneficiaryDirectory[beneficiary.country]?.currency;
+    const rateRow = transferRates.find(item => item.to_currency === receiveCurrency);
+    if (!receiveCurrency || !rateRow || Number(rateRow.rate) <= 0) { setFormMessage('No approved live payout rate is available for this destination yet. Please try again later.'); return; }
+    const exchangeRate = Number(rateRow.rate) + (sendAmount >= 800 && ['INR','PKR'].includes(receiveCurrency) ? 1 : 0);
+    const receiveAmount = Number((sendAmount * exchangeRate).toFixed(2));
+    const fee = sendAmount < 800 ? 10 : 0;
+    const debit = sendAmount + fee;
+    if (walletBalance === null || Number(walletBalance) < debit) { setFormMessage('Insufficient available wallet balance. Required: AED '+debit.toFixed(2)+'.'); return; }
+    const confirmation = window.confirm('Confirm transfer to '+beneficiary.full_name+'?\nSend: AED '+sendAmount.toFixed(2)+'\nReceive: '+receiveAmount.toFixed(2)+' '+receiveCurrency+'\nFee including VAT: AED '+fee.toFixed(2)+'\nTotal wallet hold: AED '+debit.toFixed(2)+'\n\nThis will submit a real transfer request and reserve wallet funds.');
+    if (!confirmation) return;
+    setBusy(true); setFormMessage('');
+    try {
+      const { data, error } = await supabase.rpc('customer_submit_remittance_transfer', {
+        p_beneficiary_id: beneficiary.id,
+        p_send_amount: sendAmount,
+        p_receive_amount: receiveAmount,
+        p_receive_currency: receiveCurrency,
+        p_exchange_rate: exchangeRate
+      });
+      if (error) throw error;
+      setFormMessage('Transfer request submitted. Reference: '+(data?.reference || 'pending')+'. AED '+Number(data?.held_amount || debit).toFixed(2)+' has been reserved pending operations review.');
+      setTransferForm(v => ({...v, send_amount:'200'}));
+      await loadTransferData(currentUser);
+    } catch (error) { setFormMessage(error.message || 'Unable to submit transfer.'); }
+    finally { setBusy(false); }
   };
   const submitFundRequest = async (e) => {
     e.preventDefault();
@@ -294,6 +344,27 @@ function App() {
         </form>
         {beneficiaries.length>0&&<div className="portal-status-copy"><h3>Saved beneficiaries</h3>{beneficiaries.map(b=><p key={b.id}><b>{b.full_name}</b> · {b.country} · {b.bank_name} · {b.payout_method==='wallet'?'Wallet':'Bank'} · {b.account_or_wallet}</p>)}</div>}
       </section>}
+      {kycRecord?.status === 'approved' && <>
+        <section className="portal-card">
+          <div className="portal-card-heading"><div><div className="eyebrow">YOUR WALLET</div><h2>Available balance</h2></div></div>
+          <div className="portal-status-copy"><h2>{walletBalance === null ? 'Wallet not available' : 'AED '+Number(walletBalance).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</h2><p>Only verified wallet funds can be reserved for a transfer. A submitted transfer is sent to operations for review.</p></div>
+        </section>
+        <section className="portal-card">
+          <div className="portal-card-heading"><div><div className="eyebrow">SECURE TRANSFER REQUEST</div><h2>Send money</h2></div></div>
+          <form className="portal-form" onSubmit={submitCustomerTransfer}>
+            <div className="portal-grid">
+              <label className="wide-field">Saved beneficiary<select required value={transferForm.beneficiary_id} onChange={e=>setTransferForm({...transferForm,beneficiary_id:e.target.value})}><option value="">Select recipient</option>{beneficiaries.map(b=><option key={b.id} value={b.id}>{b.full_name} · {b.country} · {beneficiaryDirectory[b.country]?.currency || '—'}</option>)}</select></label>
+              <label>Send amount (AED)<input required type="number" min="200" max="5000" step="0.01" value={transferForm.send_amount} onChange={e=>setTransferForm({...transferForm,send_amount:e.target.value})}/></label>
+            </div>
+            {(() => { const b=beneficiaries.find(item=>item.id===transferForm.beneficiary_id); const curr=b?beneficiaryDirectory[b.country]?.currency:null; const row=transferRates.find(item=>item.to_currency===curr); const amt=Number(transferForm.send_amount); const promo=amt>=800&&['INR','PKR'].includes(curr); const rate=row?Number(row.rate)+(promo?1:0):null; const fee=amt>=200&&amt<800?10:0; return <div className="portal-note">{curr && row && Number.isFinite(rate) ? <>Indicative quote: 1 AED = {rate.toLocaleString('en-US',{maximumSignificantDigits:8})} {curr}<br/>Recipient gets: {(amt*rate).toLocaleString('en-US',{maximumFractionDigits:2})} {curr}<br/>Fee incl. VAT: AED {fee.toFixed(2)} · Total wallet debit: AED {(amt+fee).toFixed(2)}{promo && <><br/>Promotional +1 {curr} per AED applied.</>}</> : 'A verified active payout rate for the selected beneficiary currency is required before transfer submission.'}</div>; })()}
+            <button className="gold-btn" disabled={busy || !beneficiaries.length || !transferForm.beneficiary_id || !transferRates.some(r=>r.to_currency===beneficiaryDirectory[beneficiaries.find(b=>b.id===transferForm.beneficiary_id)?.country]?.currency)}>{busy?'Submitting…':'Review and submit transfer'} <ArrowRight size={16}/></button>
+          </form>
+        </section>
+        <section className="portal-card">
+          <div className="portal-card-heading"><div><div className="eyebrow">ACTIVITY</div><h2>Your transfers</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
+          {transferHistory.length ? transferHistory.map(t=><div className="portal-status-copy" key={t.id}><p><b>{t.reference}</b> · <span className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</span></p><p>Send AED {Number(t.send_amount).toFixed(2)} · Receive {Number(t.receive_amount).toFixed(2)} {t.receive_currency}</p><small>{new Date(t.created_at).toLocaleString()}</small></div>) : <div className="portal-status-copy"><p>No transfers have been submitted yet.</p></div>}
+        </section>
+      </>}
       <p className="portal-footnote">KYC is not required to browse public exchange rates and destination information. Only upload your own valid identity document. Never upload card PINs, passwords or one-time codes.</p>
     </main></div>;
   return <div className="app-shell">
@@ -358,7 +429,7 @@ function App() {
 
     <footer className="footer"><div className="footer-main"><a className="brand footer-brand" href="#"><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>MOVE MONEY WITH CONFIDENCE</small></span></a><p>Connecting people and possibilities, one transfer at a time.</p><div className="footer-links"><button onClick={() => setModal('help')}>Help & support</button><button onClick={() => setModal('privacy')}>Privacy</button><button onClick={() => setModal('terms')}>Terms</button><button onClick={() => setPage('demo')}>Full website demo</button></div></div><div className="footer-bottom"><span>© 2026 Dubai Exchange. All rights reserved.</span><span>Website concept preview · Not a live remittance service</span></div></footer>
 
-    {modal && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setModal('');}}><div className="modal"><button className="modal-close" onClick={() => setModal('')} aria-label="Close"><X/></button>{(modal === 'login' || modal === 'register') ? <><div className="modal-symbol"><LockKeyhole/></div><div className="eyebrow">{modal === 'register' ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</div><h2>{modal === 'register' ? 'Register with Dubai Exchange' : 'Log in to your account'}</h2><p>{modal === 'register' ? 'Create your customer account using your email and a password.' : 'Sign in to access your account.'}</p><label>Email address</label><input className="modal-input" type="email" autoComplete="email" placeholder="Enter email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)}/><label>Password</label><input className="modal-input" type="password" autoComplete={modal === 'register' ? 'new-password' : 'current-password'} placeholder="At least 6 characters" value={loginPassword} onChange={e => setLoginPassword(e.target.value)}/><button className="gold-btn full" onClick={handleAuth}>{modal === 'register' ? 'Create account' : 'Continue'} <ArrowRight size={16}/></button>{authMessage && <p role="status">{authMessage}</p>}<p className="auth-switch">{modal === 'register' ? 'Already registered?' : 'New to Dubai Exchange?'} <button className="text-link" onClick={() => {setAuthMessage('');setModal(modal === 'register' ? 'login' : 'register');}}>{modal === 'register' ? 'Log in' : 'Create an account'}</button></p></> : modal === 'send' ? <><div className="modal-symbol"><Send/></div><div className="eyebrow">START A TRANSFER</div><h2>Let's get you moving.</h2><p>You're viewing a website preview. No payment or money transfer can be submitted from this page.</p><div className="modal-summary"><span>Sending from</span><b>🇦🇪 United Arab Emirates · AED</b><span>Destination</span><b>{selected.flag} {selected.name} · {currency}</b><span>Estimated recipient amount</span><b>{converted} {currency}</b></div><button className="gold-btn full" onClick={() => setModal('login')}>Continue to sign in <ArrowRight size={16}/></button></> : modal === 'admin' ? <><div className="modal-symbol"><ShieldCheck/></div><div className="eyebrow">ADMIN CONSOLE PREVIEW</div><h2>Operations overview</h2><p>Sample dashboard metrics for design review only. No customer or transaction records are connected.</p><div className="admin-stats"><div><small>Transfers today</small><b>—</b></div><div><small>Pending review</small><b>—</b></div><div><small>Volume (AED)</small><b>—</b></div></div><div className="demo-warning">Demo interface · Secure admin authentication and backend required.</div></> : <><div className="modal-symbol"><CircleHelp/></div><div className="eyebrow">DUBAI EXCHANGE</div><h2>{modal === 'rates' ? 'Currency list' : modal === 'help' ? 'How can we help?' : modal === 'privacy' ? 'Privacy information' : 'Terms of use'}</h2><p>{modal === 'rates' ? 'Live indicative rates are available for ' + currencies.length + ' supported currencies. Last data update: ' + (ratesUpdatedAt ? new Date(ratesUpdatedAt).toLocaleString() : 'not available yet') + '.' : modal === 'help' ? 'Customer support channels will be added before launch. Please do not submit personal or financial information through this demo.' : 'This is a website concept preview. Privacy, terms and regulatory disclosures must be reviewed and published by the operating business before launch.'}</p><button className="gold-btn full" onClick={() => setModal('')}>Got it <Check size={16}/></button></>}</div></div>}
+    {modal && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setModal('');}}><div className="modal"><button className="modal-close" onClick={() => setModal('')} aria-label="Close"><X/></button>{(modal === 'login' || modal === 'register') ? <><div className="modal-symbol"><LockKeyhole/></div><div className="eyebrow">{modal === 'register' ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</div><h2>{modal === 'register' ? 'Register with Dubai Exchange' : 'Log in to your account'}</h2><p>{modal === 'register' ? 'Create your customer account using your email and a password.' : 'Sign in to access your account.'}</p><label>Email address</label><input className="modal-input" type="email" autoComplete="email" placeholder="Enter email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)}/><label>Password</label><input className="modal-input" type="password" autoComplete={modal === 'register' ? 'new-password' : 'current-password'} placeholder="At least 6 characters" value={loginPassword} onChange={e => setLoginPassword(e.target.value)}/><button className="gold-btn full" onClick={handleAuth}>{modal === 'register' ? 'Create account' : 'Continue'} <ArrowRight size={16}/></button>{authMessage && <p role="status">{authMessage}</p>}<p className="auth-switch">{modal === 'register' ? 'Already registered?' : 'New to Dubai Exchange?'} <button className="text-link" onClick={() => {setAuthMessage('');setModal(modal === 'register' ? 'login' : 'register');}}>{modal === 'register' ? 'Log in' : 'Create an account'}</button></p></> : modal === 'send' ? <><div className="modal-symbol"><Send/></div><div className="eyebrow">START A TRANSFER</div><h2>Let's get you moving.</h2><p>Sign in to your customer account to review your KYC, wallet balance, saved beneficiaries and available transfer corridors. Transfer submission is subject to approved KYC, available wallet funds and an active payout rate.</p><div className="modal-summary"><span>Sending from</span><b>🇦🇪 United Arab Emirates · AED</b><span>Destination</span><b>{selected.flag} {selected.name} · {currency}</b><span>Estimated recipient amount</span><b>{converted} {currency}</b></div><button className="gold-btn full" onClick={() => setModal('login')}>Continue to sign in <ArrowRight size={16}/></button></> : modal === 'admin' ? <><div className="modal-symbol"><ShieldCheck/></div><div className="eyebrow">ADMIN CONSOLE PREVIEW</div><h2>Operations overview</h2><p>Sample dashboard metrics for design review only. No customer or transaction records are connected.</p><div className="admin-stats"><div><small>Transfers today</small><b>—</b></div><div><small>Pending review</small><b>—</b></div><div><small>Volume (AED)</small><b>—</b></div></div><div className="demo-warning">Demo interface · Secure admin authentication and backend required.</div></> : <><div className="modal-symbol"><CircleHelp/></div><div className="eyebrow">DUBAI EXCHANGE</div><h2>{modal === 'rates' ? 'Currency list' : modal === 'help' ? 'How can we help?' : modal === 'privacy' ? 'Privacy information' : 'Terms of use'}</h2><p>{modal === 'rates' ? 'Live indicative rates are available for ' + currencies.length + ' supported currencies. Last data update: ' + (ratesUpdatedAt ? new Date(ratesUpdatedAt).toLocaleString() : 'not available yet') + '.' : modal === 'help' ? 'Customer support channels will be added before launch. Please do not submit personal or financial information through this demo.' : 'This is a website concept preview. Privacy, terms and regulatory disclosures must be reviewed and published by the operating business before launch.'}</p><button className="gold-btn full" onClick={() => setModal('')}>Got it <Check size={16}/></button></>}</div></div>}
   </div>;
 }
 export default App;
