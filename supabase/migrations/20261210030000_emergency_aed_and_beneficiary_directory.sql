@@ -446,7 +446,8 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_user uuid:=auth.uid();v_order public.emergency_aed_orders%rowtype;
 begin
  if v_user is null then raise exception 'Please sign in';end if;
- update public.emergency_aed_orders set status='payment_submitted',payment_reference=left(trim(coalesce(p_payment_reference,'')),120),updated_at=now()
+ if nullif(trim(coalesce(p_payment_reference,'')),'') is null then raise exception 'Enter your INR bank transfer or UPI payment reference';end if;
+ update public.emergency_aed_orders set status='payment_submitted',payment_reference=left(trim(p_payment_reference),120),updated_at=now()
  where id=p_order_id and user_id=v_user and status='awaiting_payment' returning * into v_order;
  if not found then raise exception 'Order not found or it is no longer awaiting payment';end if;
  return jsonb_build_object('id',v_order.id,'reference',v_order.reference,'status',v_order.status);
