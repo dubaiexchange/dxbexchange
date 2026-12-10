@@ -130,6 +130,7 @@ export default function App() {
   const [adminRefs,setAdminRefs] = useState({});
   const [adminNotes,setAdminNotes] = useState({});
   const [adminCompliance,setAdminCompliance] = useState([]);
+  const [pushToken,setPushToken] = useState(null);
   const [complianceNotes,setComplianceNotes] = useState({});
   
   const [rates,setRates] = useState([]);
@@ -289,6 +290,7 @@ export default function App() {
         projectId: '91938b7c-09e8-4b76-b6df-49820572b89e',
       })).data;
       if (!active) return;
+      setPushToken(token);
       const {error} = await supabase.from('push_tokens').upsert({
         user_id: session.user.id,
         expo_push_token: token,
@@ -305,7 +307,7 @@ export default function App() {
     const responseSubscription = Notifications.addNotificationResponseReceivedListener(response => {
       const kind = response.notification.request.content.data?.entity_type;
       if (isAdmin) {
-        setTab(kind === 'transfer' ? 'Review Transfers' : kind === 'compliance' ? 'Compliance Review' : 'Approve KYC');
+        setTab(kind === 'transfer' ? 'Review Transfers' : kind === 'deposit' ? 'Verify Deposits' : kind === 'compliance' ? 'Compliance Review' : kind === 'kyc' ? 'Approve KYC' : 'Notifications');
         loadAdminQueues();
       } else {
         setTab('Activity');
@@ -491,7 +493,7 @@ export default function App() {
     if (!picked.canceled) setFundReceipt(picked.assets[0]);
   };
 
-  const logout = async () => { await supabase.auth.signOut(); setTab('Home'); };
+  const logout = async () => { if(pushToken&&session?.user?.id) await supabase.from('push_tokens').delete().eq('user_id',session.user.id).eq('expo_push_token',pushToken); await supabase.auth.signOut(); setPushToken(null); setTab('Home'); };
 
   if (!appReady) return <SafeAreaView style={styles.splashScreen}>
     <ExpoStatusBar style="light"/>
