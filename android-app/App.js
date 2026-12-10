@@ -132,6 +132,7 @@ export default function App() {
   const [adminNotes,setAdminNotes] = useState({});
   const [adminCompliance,setAdminCompliance] = useState([]);
   const [pushToken,setPushToken] = useState(null);
+  const [notificationPermission,setNotificationPermission] = useState('unknown');
   const [complianceNotes,setComplianceNotes] = useState({});
   
   const [rates,setRates] = useState([]);
@@ -281,11 +282,13 @@ export default function App() {
       }
       const current = await Notifications.getPermissionsAsync();
       let status = current.status;
+      setNotificationPermission(status);
       if (status !== 'granted') {
         const requested = await Notifications.requestPermissionsAsync({
           ios: { allowAlert: true, allowBadge: true, allowSound: true },
         });
         status = requested.status;
+        setNotificationPermission(status);
       }
       if (status !== 'granted') return;
       const token = (await Notifications.getExpoPushTokenAsync({
@@ -528,6 +531,7 @@ export default function App() {
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);loadData();}} tintColor={GOLD}/>}>
       {tab==='Notifications' && <>
         <Heading eyebrow="ACCOUNT UPDATES" title="Notifications" subtitle="Updates on your KYC, deposits and transfer progress."/>
+        <Card><Text style={styles.detailTitle}>Phone notifications: {notificationPermission.toUpperCase()}</Text><Text style={styles.detailHint}>Allow notifications to receive transfer updates even when Dubai Exchange is closed.</Text>{notificationPermission!=='granted'?<Button title="Open notification settings" secondary onPress={()=>Linking.openSettings()}/>:<Text style={{color:'#167447',fontWeight:'800',marginTop:8}}>Push alerts are enabled on this device.</Text>}</Card>
         {notifications.length?notifications.map(item=><Pressable key={item.id} onPress={async()=>{if(!item.read_at){await supabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('id',item.id);setNotifications(list=>list.map(x=>x.id===item.id?{...x,read_at:new Date().toISOString()}:x));}}}><Card style={{borderWidth:item.read_at?0:1,borderColor:GOLD}}><Text style={styles.detailTitle}>{item.title}</Text><Text style={styles.detailHint}>{item.body}</Text><Text style={styles.detailHint}>{new Date(item.created_at).toLocaleString()}</Text><Text style={{fontSize:10,color:GOLD,fontWeight:'900',marginTop:6}}>{item.read_at?'READ':'NEW · TAP TO MARK READ'}</Text></Card></Pressable>):<Empty text="No notifications yet. Updates will appear here."/>}
       </>}
       {tab==='Approve KYC' && isAdmin && <>
