@@ -196,10 +196,21 @@ export default function App() {
     {text:'Cancel',style:'cancel'},
     {text:'Confirm',onPress:async()=>{
       setBusy(true);
-      const patch = {status,updated_at:new Date().toISOString()};
-      if (status === 'under_review' || status === 'aed_ready' || status === 'rejected') patch.reviewed_by = session.user.id;
-      if (status === 'delivered') { patch.delivered_by = session.user.id; patch.delivered_at = new Date().toISOString(); }
-      const {error:e} = await supabase.from('emergency_aed_orders').update(patch).eq('id',item.id);
+      let e = null;
+      if (status === 'delivered') {
+        const result = await supabase.rpc('admin_deliver_emergency_aed_order',{p_order_id:item.id});
+        e = result.error;
+        if (!e && result.data?.credited) {
+          Alert.alert('AED delivered and wallet credited','AED '+Number(result.data.credited_amount).toFixed(2)+' has been added to the customer main wallet.');
+        } else if (!e) {
+          Alert.alert('Already credited','This AED order was already credited. No duplicate wallet credit was made.');
+        }
+      } else {
+        const patch = {status,updated_at:new Date().toISOString()};
+        if (status === 'under_review' || status === 'aed_ready' || status === 'rejected') patch.reviewed_by = session.user.id;
+        const result = await supabase.from('emergency_aed_orders').update(patch).eq('id',item.id);
+        e = result.error;
+      }
       setBusy(false);
       if (e) Alert.alert('Order update failed',e.message); else loadQueues();
     }}
