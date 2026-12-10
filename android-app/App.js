@@ -128,7 +128,7 @@ export default function App() {
   const [selectedCountry,setSelectedCountry] = useState('India');
   const [selectedBeneficiary,setSelectedBeneficiary] = useState('');
   const [selectedTransfer,setSelectedTransfer] = useState(null);
-  const [sendAmount,setSendAmount] = useState('200');
+  const [sendAmount,setSendAmount] = useState('500');
   const [fundAmount,setFundAmount] = useState('');
   const [fundMethod,setFundMethod] = useState('botim_pay');
   const [fundReference,setFundReference] = useState('');
@@ -380,7 +380,7 @@ export default function App() {
   const maxSendAmount = Math.min(5000, Math.max(0, walletBalance - 10));
   const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
   const rate = rates.find(r=>r.to_currency===currencyCode);
-  const fee = amountNum >= 200 ? 10 : 0;
+  const fee = amountNum >= 490 ? 10 : 0;
   const promoRate = Number(rate?.rate || 0);
   const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
 
@@ -397,7 +397,7 @@ export default function App() {
       const {data,error} = await supabase.rpc('customer_submit_remittance_transfer',{p_beneficiary_id:selectedBeneficiary,p_send_amount:effectiveSendAmount,p_receive_amount:finalReceive,p_receive_currency:currencyCode,p_exchange_rate:promoRate});
       if (error) throw error;
       Alert.alert('Transfer submitted','Reference: '+(data?.reference || 'Submitted')+'. AED '+Number(data?.held_amount || effectiveSendAmount+10).toFixed(2)+' has been reserved for admin review.');
-      setSelectedBeneficiary(''); setSendAmount('200'); setTab('Activity'); await loadData();
+      setSelectedBeneficiary(''); setSendAmount('500'); setTab('Activity'); await loadData();
     } catch(error) { Alert.alert('Transfer failed',error.message || 'Please try again.'); }
     finally { setBusyAction(false); }
   };
@@ -509,7 +509,7 @@ export default function App() {
           <Text style={styles.detailHint}>Available wallet: AED {walletBalance.toFixed(2)} · Maximum send amount: AED {maxSendAmount.toFixed(2)} (after AED 10 fee). Minimum total wallet transaction: AED 500.</Text>
           <View style={styles.summary}><Text style={styles.summaryLine}>Exchange rate <Text style={styles.summaryBold}>{rate ? '1 AED = '+Number(rate.rate).toLocaleString()+' '+rate.to_currency : 'Unavailable'}</Text></Text><Text style={styles.summaryLine}>Transfer fee incl. VAT <Text style={styles.summaryBold}>AED {fee.toFixed(2)}</Text></Text><Text style={styles.summaryLine}>Recipient gets <Text style={styles.summaryBold}>{receive.toLocaleString('en-AE',{maximumFractionDigits:2})} {rate?.to_currency || ''}</Text></Text><View style={styles.summaryDivider}/><Text style={styles.summaryTotal}>Total wallet deduction: AED {(amountNum+fee).toFixed(2)}</Text></View>
           <Button title="Use maximum available amount" secondary onPress={()=>setSendAmount(maxSendAmount.toFixed(2))} disabled={walletBalance<500 || maxSendAmount<490}/>
-          <Button title="Submit transfer for admin review" onPress={submitTransfer} disabled={maxSendAmount<200}/>
+          <Button title="Submit transfer for admin review" onPress={submitTransfer} disabled={walletBalance<500 || maxSendAmount<490}/>
           <Text style={styles.disclaimer}>Your wallet amount (send amount + AED 10 fee) is reserved when submitted. An administrator can review and process the request from the admin app.</Text></Card>
         </>}
         <Card><Text style={styles.cardTitle}>Need a recipient?</Text><Text style={styles.body}>You can add a beneficiary in your Profile once your KYC is approved.</Text><Button title="Manage beneficiaries" secondary onPress={()=>setTab('Profile')}/></Card>
