@@ -329,7 +329,7 @@ export default function App() {
       }
       if (status !== 'granted') return;
       const token = (await Notifications.getExpoPushTokenAsync({
-        projectId: '91938b7c-09e8-4b76-b6df-49820572b89e',
+        
       })).data;
       if (!active) return;
       setPushToken(token);
