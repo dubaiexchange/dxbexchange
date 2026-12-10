@@ -375,13 +375,13 @@ export default function App() {
     finally { setBusyAction(false); }
   };
 
-  const amountNum = Number(sendAmount) || 0;
+  const amountNum = Math.min(Number(sendAmount) || 0, maxSendAmount);
   const walletBalance = Number(wallet?.balance || 0);
   const maxSendAmount = Math.min(5000, Math.max(0, walletBalance >= 800 ? walletBalance : walletBalance - 10));
   const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
   const rate = rates.find(r=>r.to_currency===currencyCode);
   const fee = amountNum >= 490 && amountNum < 800 ? 10 : 0;
-  const promoRate = Number(rate?.rate || 0);
+  const promoRate = Number(rate?.rate || 0) + (amountNum >= 800 && (currencyCode==='INR' || currencyCode==='PKR') ? 1 : 0);
   const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
 
   const submitTransfer = async () => {
