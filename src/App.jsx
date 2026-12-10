@@ -71,16 +71,35 @@ function App() {
   };
   const loadCustomerData = async (user) => {
     if (!supabase || !user) return;
-    const [kyc, bene, funds, admin] = await Promise.all([
+
+    // Resolve administrator membership first. Do not let customer KYC,
+    // beneficiary, funding, or wallet queries delay administrator routing.
+    const admin = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (admin.error) {
+      setIsAdmin(false);
+      setFormMessage('Administrator access check failed: ' + admin.error.message);
+    } else if (admin.data) {
+      setIsAdmin(true);
+      setPage('admin');
+      return;
+    } else {
+      setIsAdmin(false);
+    }
+
+    const [kyc, bene, funds] = await Promise.all([
       supabase.from('kyc_submissions').select('*').eq('user_id', user.id).maybeSingle(),
       supabase.from('beneficiaries').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
-      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
-      supabase.from('admin_users').select('user_id').eq('user_id', user.id).maybeSingle()
+      supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false })
     ]);
     if (kyc.error) setFormMessage(kyc.error.message);
-    setKycRecord(kyc.data || null); setBeneficiaries(bene.data || []); setFundRequests(funds.data || []);
-    setIsAdmin(Boolean(admin.data));
-    if (admin.data) setPage('admin');
+    setKycRecord(kyc.data || null);
+    setBeneficiaries(bene.data || []);
+    setFundRequests(funds.data || []);
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
     await loadTransferData(user);
   };
@@ -118,7 +137,8 @@ function App() {
         setCurrentUser(session.user);
         setPage('account');
         setModal('');
-        loadCustomerData(session.user);
+        // Run Supabase data queries after the auth callback releases its lock.
+        window.setTimeout(() => { void loadCustomerData(session.user); }, 0);
       } else {
         setCurrentUser(null);
         setPage('home');
