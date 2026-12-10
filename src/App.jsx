@@ -96,14 +96,14 @@ function App() {
       } else if (fallback.data === true) {
         setIsAdmin(true);
         setPage('admin');
-        return;
+        return { isAdmin: true };
       } else {
         setIsAdmin(false);
       }
     } else if (membership.data?.user_id === user.id) {
       setIsAdmin(true);
       setPage('admin');
-      return;
+      return { isAdmin: true };
     } else {
       setIsAdmin(false);
     }
@@ -125,6 +125,23 @@ function App() {
     setTransferServiceRequests(serviceRequests.data || []);
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
     await loadTransferData(user);
+    return { isAdmin: false, kycStatus: kyc.data?.status || null };
+  };
+  const openTransfer = async () => {
+    if (!supabase) { setAuthMessage('Sign-in is temporarily unavailable. Please try again.'); setModal('login'); return; }
+    const { data, error } = await supabase.auth.getSession();
+    if (error) { setAuthMessage(error.message || 'Unable to verify your sign-in. Please try again.'); setModal('login'); return; }
+    const user = data.session?.user || null;
+    setCurrentUser(user);
+    if (!user) { setAuthMessage(''); setModal('login'); return; }
+    const access = await loadCustomerData(user);
+    if (access?.isAdmin) return;
+    setModal('');
+    setPage('account');
+    window.setTimeout(() => {
+      const target = access?.kycStatus === 'approved' ? 'customer-transfers' : 'customer-kyc';
+      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 150);
   };
   const loadAdminData = async () => {
     if (!supabase || !isAdmin) return;
@@ -177,7 +194,8 @@ function App() {
         if (data.session?.user) {
           setCurrentUser(data.session.user);
           setModal('');
-          await loadCustomerData(data.session.user);
+          const access = await loadCustomerData(data.session.user);
+          if (!access?.isAdmin) setPage('account');
         } else {
           setAuthMessage('Account created. Check your email to confirm your address, then log in.');
         }
@@ -186,7 +204,8 @@ function App() {
         if (error) throw error;
         setCurrentUser(data.user);
         setModal('');
-        await loadCustomerData(data.user);
+        const access = await loadCustomerData(data.user);
+        if (!access?.isAdmin) setPage('account');
       }
     } catch (error) {
       setAuthMessage(error.message || 'Unable to authenticate. Please try again.');
@@ -373,7 +392,7 @@ function App() {
   const selectedRate = liveRates[currency];
   const converted = useMemo(() => Number.isFinite(selectedRate) ? (Math.max(0, Number(amount) || 0) * selectedRate).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—', [amount, selectedRate]);
   const nav = ['Home', 'Exchange Rates', 'Track Transfer'];
-  const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') setModal('send'); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') void openTransfer(); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const submitTrack = (e) => { e.preventDefault(); setTracked(Boolean(tracking.trim())); };
   if (page === 'admin' && currentUser && isAdmin) return <AdminPortal user={currentUser} onBack={()=>setPage('account')} onSignOut={signOut}/>;
   if (page === 'account' && currentUser) return <div className="app-shell customer-shell">
@@ -528,7 +547,7 @@ function App() {
           <div className="eyebrow"><Sparkles size={14}/> YOUR WORLD. YOUR MONEY. SIMPLIFIED.</div>
           <h1>Borderless money.<br/><em>Boundless</em> possibilities.</h1>
           <p className="hero-sub">A simpler way to exchange currencies and send money across borders. Built around clarity, care and confidence.</p>
-          <div className="hero-buttons"><button className="outline-btn large" onClick={() => go('Exchange Rates')}>Explore exchange rates</button><button className="gold-btn" onClick={() => setModal('login')}>Sign in to transfer <ArrowRight size={16}/></button></div>
+          <div className="hero-buttons"><button className="outline-btn large" onClick={() => go('Exchange Rates')}>Explore exchange rates</button><button className="gold-btn" onClick={() => void openTransfer()}>{currentUser ? 'Continue to transfer' : 'Sign in to transfer'} <ArrowRight size={16}/></button></div>
           <div className="trust-row"><div className="avatars"><span>AS</span><span>MK</span><span>RJ</span></div><div><strong>Here for every journey</strong><small>Thoughtful support, every step of the way</small></div></div>
         </div>
         <div className="calculator-card">
@@ -541,7 +560,7 @@ function App() {
           <div className="money-input recipient"><span className="flag">{selected.flag}</span><select value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Recipient currency">{currencies.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}</select><strong>{converted}</strong></div>
           <div className="rate-note"><span>{ratesLoading ? "Loading rates…" : ratesError ? "Rate unavailable" : "Current price"}</span><strong>{Number.isFinite(selectedRate) ? `1 AED = ${selectedRate.toLocaleString("en-US", { maximumSignificantDigits: 7 })} ${currency}` : "—"}</strong></div>
           <div className="fee-row"><span>Transfer fee</span><strong>To be confirmed</strong></div>
-          <button className="gold-btn full" onClick={() => setModal('send')}>Send money <ArrowRight size={17}/></button>
+          <button className="gold-btn full" onClick={() => void openTransfer()}>Send money <ArrowRight size={17}/></button>
           <p className="disclaimer">Illustrative rates only. Final rate, fees and delivery time are confirmed before any transfer.</p>
         </div>
         <div className="hero-stamp"><Globe2 size={18}/><span>MADE FOR<br/><b>THE WORLD</b></span></div>
@@ -574,7 +593,7 @@ function App() {
 
     <footer className="footer"><div className="footer-main"><a className="brand footer-brand" href="#"><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>MOVE MONEY WITH CONFIDENCE</small></span></a><p>Connecting people and possibilities, one transfer at a time.</p><div className="footer-links"><button onClick={() => setModal('help')}>Help & support</button><button onClick={() => setModal('privacy')}>Privacy</button><button onClick={() => setModal('terms')}>Terms</button></div></div><div className="footer-bottom"><span>© 2026 Dubai Exchange. All rights reserved.</span><span>Customer and administrator portals · Transfers subject to verification and service availability</span></div></footer>
 
-    {modal && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setModal('');}}><div className="modal"><button className="modal-close" onClick={() => setModal('')} aria-label="Close"><X/></button>{(modal === 'login' || modal === 'register') ? <><div className="modal-symbol"><LockKeyhole/></div><div className="eyebrow">{modal === 'register' ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</div><h2>{modal === 'register' ? 'Register with Dubai Exchange' : 'Log in to your account'}</h2><p>{modal === 'register' ? 'Create your customer account using your email and a password.' : 'Sign in to access your account.'}</p><label>Email address</label><input className="modal-input" type="email" autoComplete="email" placeholder="Enter email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)}/><label>Password</label><input className="modal-input" type="password" autoComplete={modal === 'register' ? 'new-password' : 'current-password'} placeholder="At least 6 characters" value={loginPassword} onChange={e => setLoginPassword(e.target.value)}/><button className="gold-btn full" onClick={handleAuth}>{modal === 'register' ? 'Create account' : 'Continue'} <ArrowRight size={16}/></button>{authMessage && <p role="status">{authMessage}</p>}<p className="auth-switch">{modal === 'register' ? 'Already registered?' : 'New to Dubai Exchange?'} <button className="text-link" onClick={() => {setAuthMessage('');setModal(modal === 'register' ? 'login' : 'register');}}>{modal === 'register' ? 'Log in' : 'Create an account'}</button></p></> : modal === 'send' ? <><div className="modal-symbol"><Send/></div><div className="eyebrow">START A TRANSFER</div><h2>Let's get you moving.</h2><p>Sign in to your customer account to review your KYC, wallet balance, saved beneficiaries and available transfer corridors. Transfer submission is subject to approved KYC, available wallet funds and an active payout rate.</p><div className="modal-summary"><span>Sending from</span><b>🇦🇪 United Arab Emirates · AED</b><span>Destination</span><b>{selected.flag} {selected.name} · {currency}</b><span>Estimated recipient amount</span><b>{converted} {currency}</b></div><button className="gold-btn full" onClick={() => setModal('login')}>Continue to sign in <ArrowRight size={16}/></button></> : modal === 'admin' ? <><div className="modal-symbol"><ShieldCheck/></div><div className="eyebrow">ADMIN CONSOLE PREVIEW</div><h2>Operations overview</h2><p>Sample dashboard metrics for design review only. No customer or transaction records are connected.</p><div className="admin-stats"><div><small>Transfers today</small><b>—</b></div><div><small>Pending review</small><b>—</b></div><div><small>Volume (AED)</small><b>—</b></div></div><div className="demo-warning">Demo interface · Secure admin authentication and backend required.</div></> : <><div className="modal-symbol"><CircleHelp/></div><div className="eyebrow">DUBAI EXCHANGE</div><h2>{modal === 'rates' ? 'Currency list' : modal === 'help' ? 'How can we help?' : modal === 'privacy' ? 'Privacy information' : 'Terms of use'}</h2><p>{modal === 'rates' ? 'Live indicative rates are available for ' + currencies.length + ' supported currencies. Last data update: ' + (ratesUpdatedAt ? new Date(ratesUpdatedAt).toLocaleString() : 'not available yet') + '.' : modal === 'help' ? 'For assistance, contact the Dubai Exchange Team on WhatsApp at +971 54 179 7541.' : 'Transfer requests are subject to verification, available payout channels and the applicable service terms. Review the published privacy and service terms before submitting personal or financial information.'}</p><button className="gold-btn full" onClick={() => setModal('')}>Got it <Check size={16}/></button></>}</div></div>}
+    {modal && <div className="modal-backdrop" onMouseDown={e => {if(e.target === e.currentTarget) setModal('');}}><div className="modal"><button className="modal-close" onClick={() => setModal('')} aria-label="Close"><X/></button>{(modal === 'login' || modal === 'register') ? <><div className="modal-symbol"><LockKeyhole/></div><div className="eyebrow">{modal === 'register' ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</div><h2>{modal === 'register' ? 'Register with Dubai Exchange' : 'Log in to your account'}</h2><p>{modal === 'register' ? 'Create your customer account using your email and a password.' : 'Sign in to access your account.'}</p><label>Email address</label><input className="modal-input" type="email" autoComplete="email" placeholder="Enter email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)}/><label>Password</label><input className="modal-input" type="password" autoComplete={modal === 'register' ? 'new-password' : 'current-password'} placeholder="At least 6 characters" value={loginPassword} onChange={e => setLoginPassword(e.target.value)}/><button className="gold-btn full" onClick={handleAuth}>{modal === 'register' ? 'Create account' : 'Continue'} <ArrowRight size={16}/></button>{authMessage && <p role="status">{authMessage}</p>}<p className="auth-switch">{modal === 'register' ? 'Already registered?' : 'New to Dubai Exchange?'} <button className="text-link" onClick={() => {setAuthMessage('');setModal(modal === 'register' ? 'login' : 'register');}}>{modal === 'register' ? 'Log in' : 'Create an account'}</button></p></> : modal === 'send' ? <><div className="modal-symbol"><Send/></div><div className="eyebrow">START A TRANSFER</div><h2>Let's get you moving.</h2><p>Sign in to your customer account to review your KYC, wallet balance, saved beneficiaries and available transfer corridors. Transfer submission is subject to approved KYC, available wallet funds and an active payout rate.</p><div className="modal-summary"><span>Sending from</span><b>🇦🇪 United Arab Emirates · AED</b><span>Destination</span><b>{selected.flag} {selected.name} · {currency}</b><span>Estimated recipient amount</span><b>{converted} {currency}</b></div><button className="gold-btn full" onClick={() => void openTransfer()}>{currentUser ? 'Continue to transfer' : 'Continue to sign in'} <ArrowRight size={16}/></button></> : modal === 'admin' ? <><div className="modal-symbol"><ShieldCheck/></div><div className="eyebrow">ADMIN CONSOLE PREVIEW</div><h2>Operations overview</h2><p>Sample dashboard metrics for design review only. No customer or transaction records are connected.</p><div className="admin-stats"><div><small>Transfers today</small><b>—</b></div><div><small>Pending review</small><b>—</b></div><div><small>Volume (AED)</small><b>—</b></div></div><div className="demo-warning">Demo interface · Secure admin authentication and backend required.</div></> : <><div className="modal-symbol"><CircleHelp/></div><div className="eyebrow">DUBAI EXCHANGE</div><h2>{modal === 'rates' ? 'Currency list' : modal === 'help' ? 'How can we help?' : modal === 'privacy' ? 'Privacy information' : 'Terms of use'}</h2><p>{modal === 'rates' ? 'Live indicative rates are available for ' + currencies.length + ' supported currencies. Last data update: ' + (ratesUpdatedAt ? new Date(ratesUpdatedAt).toLocaleString() : 'not available yet') + '.' : modal === 'help' ? 'For assistance, contact the Dubai Exchange Team on WhatsApp at +971 54 179 7541.' : 'Transfer requests are subject to verification, available payout channels and the applicable service terms. Review the published privacy and service terms before submitting personal or financial information.'}</p><button className="gold-btn full" onClick={() => setModal('')}>Got it <Check size={16}/></button></>}</div></div>}
   </div>;
 }
 export default App;
