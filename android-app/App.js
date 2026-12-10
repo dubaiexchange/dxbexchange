@@ -377,16 +377,17 @@ export default function App() {
 
   const amountNum = Number(sendAmount) || 0;
   const walletBalance = Number(wallet?.balance || 0);
-  const maxSendAmount = Math.min(5000, Math.max(0, walletBalance - 10));
+  const maxSendAmount = Math.min(5000, Math.max(0, walletBalance >= 800 ? walletBalance : walletBalance - 10));
   const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
   const rate = rates.find(r=>r.to_currency===currencyCode);
-  const fee = amountNum >= 490 ? 10 : 0;
+  const fee = amountNum >= 490 && amountNum < 800 ? 10 : 0;
   const promoRate = Number(rate?.rate || 0);
   const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
 
   const submitTransfer = async () => {
     const effectiveSendAmount = Math.min(amountNum, maxSendAmount);
-    if (walletBalance < 500 || effectiveSendAmount < 490) { Alert.alert('Insufficient wallet balance','A transfer requires at least AED 500 total wallet balance, including the AED 10 fee. With AED 500, AED 490 is sent; with AED 510, AED 500 is sent.'); return; }
+    const effectiveFee = effectiveSendAmount < 800 ? 10 : 0;
+    if (walletBalance < 500 || effectiveSendAmount < 490 || effectiveSendAmount + effectiveFee < 500) { Alert.alert('Insufficient wallet balance','A transfer requires at least AED 500 total wallet balance, including the AED 10 fee. With AED 500, AED 490 is sent; with AED 510, AED 500 is sent.'); return; }
     if (effectiveSendAmount !== amountNum) setSendAmount(effectiveSendAmount.toFixed(2));
     if (!selectedBeneficiary) { Alert.alert('Choose beneficiary','Select a saved beneficiary first.'); return; }
     if (!rate || Number(rate.rate)<=0) { Alert.alert('Rate unavailable','A destination rate is not available yet.'); return; }
@@ -396,7 +397,7 @@ export default function App() {
       const finalReceive = Number((effectiveSendAmount * promoRate).toFixed(2));
       const {data,error} = await supabase.rpc('customer_submit_remittance_transfer',{p_beneficiary_id:selectedBeneficiary,p_send_amount:effectiveSendAmount,p_receive_amount:finalReceive,p_receive_currency:currencyCode,p_exchange_rate:promoRate});
       if (error) throw error;
-      Alert.alert('Transfer submitted','Reference: '+(data?.reference || 'Submitted')+'. AED '+Number(data?.held_amount || effectiveSendAmount+10).toFixed(2)+' has been reserved for admin review.');
+      Alert.alert('Transfer submitted','Reference: '+(data?.reference || 'Submitted')+'. AED '+Number(data?.held_amount || effectiveSendAmount+effectiveFee).toFixed(2)+' has been reserved for admin review.');
       setSelectedBeneficiary(''); setSendAmount('500'); setTab('Activity'); await loadData();
     } catch(error) { Alert.alert('Transfer failed',error.message || 'Please try again.'); }
     finally { setBusyAction(false); }
@@ -506,7 +507,7 @@ export default function App() {
           <Text style={styles.label}>BENEFICIARY</Text>{beneficiaries.filter(b=>b.country===selectedCountry).map(b=><Pressable key={b.id} onPress={()=>setSelectedBeneficiary(b.id)} style={[styles.beneficiary,selectedBeneficiary===b.id && styles.beneficiaryActive]}><Text style={styles.beneName}>{b.full_name}</Text><Text style={styles.beneMeta}>{b.bank_name || b.account_or_wallet}</Text></Pressable>)}
           {!beneficiaries.some(b=>b.country===selectedCountry) ? <Text style={styles.body}>No saved beneficiary for {selectedCountry}. Add one in your Profile.</Text> : null}
           <Field label="YOU SEND (AED · up to 5,000)" value={sendAmount} onChangeText={v=>{const n=Number(v);setSendAmount(Number.isFinite(n)&&n>maxSendAmount?String(maxSendAmount):v);}} keyboardType="decimal-pad"/>
-          <Text style={styles.detailHint}>Available wallet: AED {walletBalance.toFixed(2)} · Maximum send amount: AED {maxSendAmount.toFixed(2)} (after AED 10 fee). Minimum total wallet transaction: AED 500.</Text>
+          <Text style={styles.detailHint}>Available wallet: AED {walletBalance.toFixed(2)} · Maximum send amount: AED {maxSendAmount.toFixed(2)} (fee applies only below AED 800). Minimum total wallet transaction: AED 500.</Text>
           <View style={styles.summary}><Text style={styles.summaryLine}>Exchange rate <Text style={styles.summaryBold}>{rate ? '1 AED = '+Number(rate.rate).toLocaleString()+' '+rate.to_currency : 'Unavailable'}</Text></Text><Text style={styles.summaryLine}>Transfer fee incl. VAT <Text style={styles.summaryBold}>AED {fee.toFixed(2)}</Text></Text><Text style={styles.summaryLine}>Recipient gets <Text style={styles.summaryBold}>{receive.toLocaleString('en-AE',{maximumFractionDigits:2})} {rate?.to_currency || ''}</Text></Text><View style={styles.summaryDivider}/><Text style={styles.summaryTotal}>Total wallet deduction: AED {(amountNum+fee).toFixed(2)}</Text></View>
           <Button title="Use maximum available amount" secondary onPress={()=>setSendAmount(maxSendAmount.toFixed(2))} disabled={walletBalance<500 || maxSendAmount<490}/>
           <Button title="Submit transfer for admin review" onPress={submitTransfer} disabled={walletBalance<500 || maxSendAmount<490}/>
