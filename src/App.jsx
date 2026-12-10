@@ -377,6 +377,16 @@ function App() {
         <h1>Your money, in one place.</h1>
         <p>Use the website for deposits, transfers and payout tracking whenever the mobile app is unavailable.</p>
       </div>
+      <section className="customer-profile-panel" aria-label="Customer account profile">
+        <div className="customer-profile-avatar">{(currentUser.email||'C').slice(0,1).toUpperCase()}</div>
+        <div className="customer-profile-main">
+          <div className="profile-eyebrow">CUSTOMER PROFILE <span>· STANDARD ACCESS</span></div>
+          <h2>{currentUser.email}</h2>
+          <p>Customer account · Your own wallet, beneficiaries, deposits, transfers and support requests.</p>
+          <small>Account ID: {currentUser.id}</small>
+        </div>
+        <div className="customer-profile-actions"><span className="profile-role-chip">CUSTOMER</span><button type="button" onClick={()=>document.getElementById('customer-support')?.scrollIntoView({behavior:'smooth'})}>Account help</button></div>
+      </section>
       <section className="portal-overview-grid">
         <article><small>AVAILABLE WALLET</small><b>{walletBalance === null ? '—' : 'AED '+Number(walletBalance).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</b><span>Verified funds only</span></article>
         <article><small>KYC STATUS</small><b className="overview-status">{(kycRecord?.status || 'Not submitted').replaceAll('_',' ')}</b><span>Required for financial requests</span></article>
