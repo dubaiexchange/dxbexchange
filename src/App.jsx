@@ -41,6 +41,7 @@ function App() {
   const [kycRecord, setKycRecord] = useState(null);
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [walletBalance, setWalletBalance] = useState(null);
+  const [walletTransactions, setWalletTransactions] = useState([]);
   const [transferRates, setTransferRates] = useState([]);
   const [transferHistory, setTransferHistory] = useState([]);
   const [transferForm, setTransferForm] = useState({ beneficiary_id:'', send_amount:'200' });
@@ -59,15 +60,17 @@ function App() {
   const [installAvailable, setInstallAvailable] = useState(false);
   const loadTransferData = async (user) => {
     if (!supabase || !user) return;
-    const [wallet, rates, transfers] = await Promise.all([
+    const [wallet, rates, transfers, ledger] = await Promise.all([
       supabase.from('wallet_accounts').select('balance,currency').eq('user_id', user.id).maybeSingle(),
       supabase.from('fx_rates').select('from_currency,to_currency,rate,is_active,updated_at').eq('from_currency','AED').eq('is_active',true).order('updated_at',{ascending:false}),
-      supabase.from('remittance_transfers').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(25)
+      supabase.from('remittance_transfers').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(25),
+      supabase.from('wallet_transactions').select('id,transaction_type,amount,currency,reference_code,description,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(40)
     ]);
     setWalletBalance(wallet.data?.balance ?? null);
     setTransferRates(rates.data || []);
     setTransferHistory(transfers.data || []);
-    if (wallet.error || rates.error || transfers.error) setFormMessage(wallet.error?.message || rates.error?.message || transfers.error?.message);
+    setWalletTransactions(ledger.data || []);
+    if (wallet.error || rates.error || transfers.error || ledger.error) setFormMessage(wallet.error?.message || rates.error?.message || transfers.error?.message || ledger.error?.message);
   };
   const loadCustomerData = async (user) => {
     if (!supabase || !user) return;
@@ -229,9 +232,17 @@ function App() {
     } catch (error) { setFormMessage(error.message || 'Unable to submit transfer.'); }
     finally { setBusy(false); }
   };
+  const bankCashMethods = ['enbd_cash_deposit','emirates_islamic_cash_deposit','adib_cash_deposit','adcb_cash_deposit','mbank_cash_deposit_fab_atm'];
   const submitFundRequest = async (e) => {
     e.preventDefault();
-    if (!currentUser || kycRecord?.status !== 'approved' || beneficiaries.length === 0) return;
+    const amount = Number(fundForm.amount);
+    const bankReceiptRequired = bankCashMethods.includes(fundForm.funding_method);
+    if (!currentUser || kycRecord?.status !== 'approved') { setFormMessage('Approved KYC is required before requesting a wallet deposit.'); return; }
+    if (beneficiaries.length === 0) { setFormMessage('Please add at least one beneficiary before requesting wallet funds.'); return; }
+    if (!Number.isFinite(amount) || amount < 200 || amount > 5000) { setFormMessage('Deposit amount must be between AED 200 and AED 5,000.'); return; }
+    if (!fundForm.reference_note.trim()) { setFormMessage('Enter the payment reference or transaction details.'); return; }
+    if (bankReceiptRequired && !fundProof) { setFormMessage('Upload the bank deposit receipt to continue.'); return; }
+    if (fundProof && fundProof.size > 8 * 1024 * 1024) { setFormMessage('The receipt must be 8 MB or smaller.'); return; }
     setBusy(true); setFormMessage('');
     try {
       let proofPath = null;
@@ -242,14 +253,14 @@ function App() {
         if (upload.error) throw upload.error;
       }
       const { error } = await supabase.from('fund_requests').insert({
-        user_id:currentUser.id, amount:Number(fundForm.amount), currency:'AED',
-        funding_method:fundForm.funding_method, reference_note:fundForm.reference_note || null, proof_path:proofPath
+        user_id:currentUser.id, amount, currency:'AED',
+        funding_method:fundForm.funding_method, reference_note:fundForm.reference_note.trim(), proof_path:proofPath
       });
       if (error) throw error;
-      setFormMessage('Add-funds request submitted for review. Funds are not credited until verified.');
-      setFundForm({ amount:'', funding_method:'bank_transfer', reference_note:'' }); setFundProof(null);
+      setFormMessage('Deposit request submitted. Your wallet will be credited only after the payment is verified by operations.');
+      setFundForm({ amount:'', funding_method:'botim_pay', reference_note:'' }); setFundProof(null);
       await loadCustomerData(currentUser);
-    } catch (error) { setFormMessage(error.message || 'Unable to submit add-funds request.'); }
+    } catch (error) { setFormMessage(error.message || 'Unable to submit deposit request.'); }
     finally { setBusy(false); }
   };
   const signOut = async () => { if (supabase) await supabase.auth.signOut(); setPage('home'); setCurrentUser(null); };
@@ -315,14 +326,22 @@ function App() {
   if (page === 'admin' && currentUser && isAdmin) return <AdminPortal user={currentUser} onBack={()=>setPage('account')} onSignOut={signOut}/>;
   if (page === 'account' && currentUser) return <div className="app-shell customer-shell">
     <header className="header customer-header"><a className="brand" href="#" onClick={(e)=>{e.preventDefault();setPage('home');}}><span className="brand-mark">DX</span><span>DUBAI<span className="brand-gold"> EXCHANGE</span><small>CUSTOMER PORTAL</small></span></a><div className="customer-user"><span>{currentUser.email}</span>{isAdmin && <button className="outline-btn" onClick={()=>{setPage("admin");loadAdminData();}}>Admin dashboard</button>}<button className="outline-btn" onClick={()=>setPage("home")}>Browse website</button><button className="outline-btn" onClick={installApp}>{installAvailable ? "Install app" : "Install"}</button><button className="outline-btn" onClick={signOut}>Sign out</button></div></header>
+    <nav className="customer-work-nav" aria-label="Customer services">{[['Overview','overview'],['Add funds','deposits'],['Send transfer','transfers'],['Payout tracking','payouts'],['Beneficiaries','beneficiaries'],['KYC','kyc'],['Wallet activity','activity']].map(([label,id])=><button key={id} onClick={()=>document.getElementById('customer-'+id)?.scrollIntoView({behavior:'smooth',block:'start'})}>{label}</button>)}</nav>
     <main className="customer-main">
-      <div className="customer-welcome">
-        <div className="eyebrow">OPTIONAL IDENTITY VERIFICATION</div>
-        <h1>KYC verification</h1>
-        <p>You can browse exchange rates and destination information without completing KYC. Submit your details only when you choose to proceed with identity verification.</p>
+      <div className="customer-welcome" id="customer-overview">
+        <div className="eyebrow">DUBAI EXCHANGE · CUSTOMER WORKSPACE</div>
+        <h1>Your money, in one place.</h1>
+        <p>Use the website for deposits, transfers and payout tracking whenever the mobile app is unavailable.</p>
       </div>
+      <section className="portal-overview-grid">
+        <article><small>AVAILABLE WALLET</small><b>{walletBalance === null ? '—' : 'AED '+Number(walletBalance).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</b><span>Verified funds only</span></article>
+        <article><small>KYC STATUS</small><b className="overview-status">{(kycRecord?.status || 'Not submitted').replaceAll('_',' ')}</b><span>Required for financial requests</span></article>
+        <article><small>DEPOSIT REQUESTS</small><b>{fundRequests.length}</b><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></article>
+        <article><small>TRANSFERS / PAYOUTS</small><b>{transferHistory.length}</b><span>{transferHistory.filter(x=>!['paid','rejected','cancelled','refunded'].includes(x.status)).length} in progress</span></article>
+      </section>
+      <div className="customer-quick-actions"><button onClick={()=>document.getElementById('customer-deposits')?.scrollIntoView({behavior:'smooth'})}>+ Add funds</button><button onClick={()=>document.getElementById('customer-transfers')?.scrollIntoView({behavior:'smooth'})}>Send a transfer</button><button onClick={()=>document.getElementById('customer-payouts')?.scrollIntoView({behavior:'smooth'})}>Track payout</button></div>
       {formMessage && <div className="portal-message" role="status">{formMessage}</div>}
-      <section className="portal-card">
+      <section className="portal-card" id="customer-kyc">
         <div className="portal-card-heading">
           <div><div className="eyebrow">CUSTOMER IDENTITY</div><h2>KYC verification</h2></div>
           <span className={'status-pill '+(kycRecord?.status || 'not_submitted')}>{(kycRecord?.status || 'not submitted').replace('_',' ')}</span>
@@ -344,7 +363,7 @@ function App() {
           {kycRecord.review_notes && <p><b>Reviewer note:</b> {kycRecord.review_notes}</p>}
         </div>}
       </section>
-      {kycRecord?.status === 'approved' && <section className="portal-card">
+      {kycRecord?.status === 'approved' && <section className="portal-card" id="customer-beneficiaries">
         <div className="portal-card-heading"><div><div className="eyebrow">RECIPIENT DETAILS</div><h2>Add a beneficiary</h2></div></div>
         <form className="portal-form" onSubmit={submitBeneficiary}>
           <p>Choose the recipient country first. The bank and wallet lists, currency and account format update automatically for that destination.</p>
@@ -361,11 +380,28 @@ function App() {
         {beneficiaries.length>0&&<div className="portal-status-copy"><h3>Saved beneficiaries</h3>{beneficiaries.map(b=><p key={b.id}><b>{b.full_name}</b> · {b.country} · {b.bank_name} · {b.payout_method==='wallet'?'Wallet':'Bank'} · {b.account_or_wallet}</p>)}</div>}
       </section>}
       {kycRecord?.status === 'approved' && <>
-        <section className="portal-card">
+        <section className="portal-card" id="customer-wallet">
           <div className="portal-card-heading"><div><div className="eyebrow">YOUR WALLET</div><h2>Available balance</h2></div></div>
           <div className="portal-status-copy"><h2>{walletBalance === null ? 'Wallet not available' : 'AED '+Number(walletBalance).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</h2><p>Only verified wallet funds can be reserved for a transfer. A submitted transfer is sent to operations for review.</p></div>
         </section>
-        <section className="portal-card">
+        <section className="portal-card" id="customer-deposits">
+          <div className="portal-card-heading"><div><div className="eyebrow">WALLET TOP-UP</div><h2>Request a deposit</h2></div><span className="status-pill">AED 200–5,000</span></div>
+          {kycRecord?.status !== 'approved' ? <p className="locked-copy">Complete KYC approval before submitting a deposit request.</p> : beneficiaries.length === 0 ? <p className="locked-copy">Add at least one beneficiary before requesting a wallet deposit.</p> : <>
+            <p className="portal-intro-copy">Choose how you paid, enter the transaction reference and submit the request. BOTIM payments may reflect within minutes and can take up to 1 hour. Bank cash deposits require a receipt upload.</p>
+            <form className="portal-form" onSubmit={submitFundRequest}>
+              <div className="portal-grid">
+                <label>Deposit amount (AED)<input required type="number" min="200" max="5000" step="0.01" value={fundForm.amount} onChange={e=>setFundForm({...fundForm,amount:e.target.value})}/></label>
+                <label>Payment method<select required value={fundForm.funding_method} onChange={e=>{setFundForm({...fundForm,funding_method:e.target.value});setFundProof(null);}}><option value="botim_pay">BOTIM Pay</option><option value="botim_machine">BOTIM machine</option><option value="enbd_cash_deposit">Emirates NBD cash deposit</option><option value="emirates_islamic_cash_deposit">Emirates Islamic cash deposit</option><option value="adib_cash_deposit">ADIB cash deposit</option><option value="adcb_cash_deposit">ADCB cash deposit</option><option value="mbank_cash_deposit_fab_atm">MBank cash deposit via FAB ATM</option><option value="botim_p2p">BOTIM P2P</option><option value="tabby_cash_p2p">TABBY CASH P2P</option></select></label>
+                <label className="wide-field">Payment reference / transaction details<input required value={fundForm.reference_note} onChange={e=>setFundForm({...fundForm,reference_note:e.target.value})} placeholder="Enter the payment reference or deposit details"/></label>
+                <label className="wide-field">Upload receipt {bankCashMethods.includes(fundForm.funding_method)?'(required)':'(optional)'}<input type="file" accept=".jpg,.jpeg,.png,.pdf" required={bankCashMethods.includes(fundForm.funding_method)} onChange={e=>setFundProof(e.target.files?.[0]||null)}/></label>
+              </div>
+              <div className="portal-note"><b>{bankCashMethods.includes(fundForm.funding_method)?'Bank deposit verification':'Payment verification'}</b><br/>{bankCashMethods.includes(fundForm.funding_method)?'Attach the bank receipt. Operations will verify the deposit before crediting your wallet.':'Enter the payment reference after completing payment. BOTIM payments may take minutes and up to 1 hour to reflect.'}<br/><small>Use only the payment instructions officially provided by Dubai Exchange. Never send money to an unverified personal account. A submitted request does not credit your wallet immediately.</small></div>
+              <button className="gold-btn" disabled={busy}>{busy?'Submitting…':'Submit deposit request'} <ArrowRight size={16}/></button>
+            </form>
+          </>}
+          <div className="saved-list"><h3>Your deposit requests</h3>{fundRequests.length?fundRequests.map(r=><div className="saved-row" key={r.id}><span><b>{r.reference_code||'Deposit request'}</b><small>{String(r.funding_method||'').replaceAll('_',' ')} · {new Date(r.created_at).toLocaleString()}</small></span><span><b>AED {Number(r.amount).toFixed(2)}</b><small className={'status-pill '+r.status}>{String(r.status||'pending').replaceAll('_',' ')}</small></span></div>):<p className="portal-intro-copy">No deposit requests yet.</p>}</div>
+        </section>
+        <section className="portal-card" id="customer-transfers">
           <div className="portal-card-heading"><div><div className="eyebrow">SECURE TRANSFER REQUEST</div><h2>Send money</h2></div></div>
           <form className="portal-form" onSubmit={submitCustomerTransfer}>
             <div className="portal-grid">
@@ -376,9 +412,13 @@ function App() {
             <button className="gold-btn" disabled={busy || !beneficiaries.length || !transferForm.beneficiary_id || !transferRates.some(r=>r.to_currency===beneficiaryDirectory[beneficiaries.find(b=>b.id===transferForm.beneficiary_id)?.country]?.currency)}>{busy?'Submitting…':'Review and submit transfer'} <ArrowRight size={16}/></button>
           </form>
         </section>
-        <section className="portal-card">
-          <div className="portal-card-heading"><div><div className="eyebrow">ACTIVITY</div><h2>Your transfers</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
-          {transferHistory.length ? transferHistory.map(t=><div className="portal-status-copy" key={t.id}><p><b>{t.reference}</b> · <span className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</span></p><p>Send AED {Number(t.send_amount).toFixed(2)} · Receive {Number(t.receive_amount).toFixed(2)} {t.receive_currency}</p><small>{new Date(t.created_at).toLocaleString()}</small></div>) : <div className="portal-status-copy"><p>No transfers have been submitted yet.</p></div>}
+        <section className="portal-card" id="customer-payouts">
+          <div className="portal-card-heading"><div><div className="eyebrow">PAYOUT STATUS</div><h2>Transfers and beneficiary payouts</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
+          {transferHistory.length ? transferHistory.map(t=>{const b=beneficiaries.find(x=>x.id===t.beneficiary_id);return <div className="saved-row" key={t.id}><span><b>{t.reference}</b><small>{b?.full_name||'Beneficiary'} · {b?.country||t.receive_currency} · {new Date(t.created_at).toLocaleString()}</small><small>Send AED {Number(t.send_amount).toFixed(2)} · Payout {Number(t.receive_amount).toLocaleString('en-US',{maximumFractionDigits:2})} {t.receive_currency}</small></span><span><b className={'status-pill '+t.status}>{String(t.status||'pending').replaceAll('_',' ')}</b></span></div>}) : <div className="portal-status-copy"><p>No payout requests yet. Submit a transfer to start a beneficiary payout.</p></div>}
+        </section>
+        <section className="portal-card" id="customer-activity">
+          <div className="portal-card-heading"><div><div className="eyebrow">ACCOUNT LEDGER</div><h2>Wallet activity</h2></div><button className="outline-btn" onClick={()=>loadTransferData(currentUser)}>Refresh</button></div>
+          {walletTransactions.length?walletTransactions.map(tx=><div className="saved-row" key={tx.id}><span><b>{tx.description||String(tx.transaction_type||'wallet activity').replaceAll('_',' ')}</b><small>{tx.reference_code||'—'} · {new Date(tx.created_at).toLocaleString()}</small></span><span><b>{tx.transaction_type==='credit'?'+':'−'} AED {Number(tx.amount).toFixed(2)}</b><small>{tx.transaction_type}</small></span></div>):<p className="portal-intro-copy">No wallet activity recorded yet.</p>}
         </section>
       </>}
       <p className="portal-footnote">KYC is not required to browse public exchange rates and destination information. Only upload your own valid identity document. Never upload card PINs, passwords or one-time codes.</p>
