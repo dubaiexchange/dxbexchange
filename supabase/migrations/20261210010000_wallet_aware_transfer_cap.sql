@@ -23,9 +23,9 @@ DECLARE
   v_base_rate numeric;
   v_final_rate numeric;
   v_receive numeric(14,2);
-  v_fee numeric(14,2) := 10.00;
-  v_service_fee numeric(14,2) := 9.52;
-  v_vat_amount numeric(14,2) := 0.48;
+  v_fee numeric(14,2);
+  v_service_fee numeric(14,2);
+  v_vat_amount numeric(14,2);
   v_total_debit numeric(14,2);
   v_currency text := upper(trim(p_receive_currency));
 BEGIN
@@ -72,8 +72,11 @@ BEGIN
     RAISE EXCEPTION 'No active exchange rate is available for this currency';
   END IF;
 
-  v_final_rate := v_base_rate;
+  v_final_rate := v_base_rate + CASE WHEN v_send_amount >= 800 AND v_currency IN ('INR','PKR') THEN 1 ELSE 0 END;
   v_receive := round(v_send_amount * v_final_rate, 2);
+  v_fee := CASE WHEN v_send_amount < 800 THEN 10.00 ELSE 0.00 END;
+  v_service_fee := CASE WHEN v_send_amount < 800 THEN 9.52 ELSE 0.00 END;
+  v_vat_amount := CASE WHEN v_send_amount < 800 THEN 0.48 ELSE 0.00 END;
   v_total_debit := round(v_send_amount + v_fee, 2);
   IF v_total_debit < 500 THEN
     RAISE EXCEPTION 'Minimum total wallet transaction is AED 500 including the AED 10 fee';
