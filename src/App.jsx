@@ -96,14 +96,14 @@ function App() {
       } else if (fallback.data === true) {
         setIsAdmin(true);
         setPage('admin');
-        return;
+        return { isAdmin: true };
       } else {
         setIsAdmin(false);
       }
     } else if (membership.data?.user_id === user.id) {
       setIsAdmin(true);
       setPage('admin');
-      return;
+      return { isAdmin: true };
     } else {
       setIsAdmin(false);
     }
@@ -125,6 +125,25 @@ function App() {
     setTransferServiceRequests(serviceRequests.data || []);
     if (kyc.data?.status === 'approved') setKycForm(v => ({...v, full_name:kyc.data.full_name}));
     await loadTransferData(user);
+    return { isAdmin: false, kycStatus: kyc.data?.status || null };
+  };
+  const openTransfer = async () => {
+    let user = currentUser;
+    if (!user && supabase) {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) { setAuthMessage(error.message); setModal('login'); return; }
+      user = data.session?.user || null;
+      if (user) setCurrentUser(user);
+    }
+    if (!user) { setAuthMessage(''); setModal('login'); return; }
+    const access = await loadCustomerData(user);
+    if (access?.isAdmin) return;
+    setModal('');
+    setPage('account');
+    window.setTimeout(() => {
+      const target = access?.kycStatus === 'approved' ? 'customer-transfers' : 'customer-kyc';
+      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 150);
   };
   const loadAdminData = async () => {
     if (!supabase || !isAdmin) return;
@@ -177,7 +196,8 @@ function App() {
         if (data.session?.user) {
           setCurrentUser(data.session.user);
           setModal('');
-          await loadCustomerData(data.session.user);
+          const access = await loadCustomerData(data.session.user);
+          if (!access?.isAdmin) setPage('account');
         } else {
           setAuthMessage('Account created. Check your email to confirm your address, then log in.');
         }
@@ -186,7 +206,8 @@ function App() {
         if (error) throw error;
         setCurrentUser(data.user);
         setModal('');
-        await loadCustomerData(data.user);
+        const access = await loadCustomerData(data.user);
+        if (!access?.isAdmin) setPage('account');
       }
     } catch (error) {
       setAuthMessage(error.message || 'Unable to authenticate. Please try again.');
@@ -375,7 +396,7 @@ function App() {
   const selectedRate = liveRates[currency];
   const converted = useMemo(() => Number.isFinite(selectedRate) ? (Math.max(0, Number(amount) || 0) * selectedRate).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—', [amount, selectedRate]);
   const nav = ['Home', 'Exchange Rates', 'Track Transfer'];
-  const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') setModal('send'); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = (item) => { setActive(item); setMobileMenu(false); if (item === 'Send Money') void openTransfer(); if (item === 'Track Transfer') document.getElementById('track')?.scrollIntoView({ behavior: 'smooth' }); else if (item === 'Exchange Rates') document.getElementById('rates')?.scrollIntoView({ behavior: 'smooth' }); else window.scrollTo({ top: 0, behavior: 'smooth' }); };
   const submitTrack = (e) => { e.preventDefault(); setTracked(Boolean(tracking.trim())); };
   if (page === 'admin' && currentUser && isAdmin) return <AdminPortal user={currentUser} onBack={()=>setPage('account')} onSignOut={signOut}/>;
   if (page === 'account' && currentUser) return <div className="app-shell customer-shell">
@@ -543,7 +564,7 @@ function App() {
           <div className="money-input recipient"><span className="flag">{selected.flag}</span><select value={currency} onChange={e => setCurrency(e.target.value)} aria-label="Recipient currency">{currencies.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}</select><strong>{converted}</strong></div>
           <div className="rate-note"><span>{ratesLoading ? "Loading rates…" : ratesError ? "Rate unavailable" : "Current price"}</span><strong>{Number.isFinite(selectedRate) ? `1 AED = ${selectedRate.toLocaleString("en-US", { maximumSignificantDigits: 7 })} ${currency}` : "—"}</strong></div>
           <div className="fee-row"><span>Transfer fee</span><strong>To be confirmed</strong></div>
-          <button className="gold-btn full" onClick={() => setModal('send')}>Send money <ArrowRight size={17}/></button>
+          <button className="gold-btn full" onClick={() => void openTransfer()}>Send money <ArrowRight size={17}/></button>
           <p className="disclaimer">Illustrative rates only. Final rate, fees and delivery time are confirmed before any transfer.</p>
         </div>
         <div className="hero-stamp"><Globe2 size={18}/><span>MADE FOR<br/><b>THE WORLD</b></span></div>
