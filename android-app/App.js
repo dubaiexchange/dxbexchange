@@ -116,6 +116,14 @@ export default function App() {
   const [kyc,setKyc] = useState(null);
   const [beneficiaries,setBeneficiaries] = useState([]);
   const [payoutInstitutions,setPayoutInstitutions] = useState([]);
+  const [emergencySettings,setEmergencySettings] = useState(null);
+  const [emergencyAccounts,setEmergencyAccounts] = useState([]);
+  const [emergencyOrders,setEmergencyOrders] = useState([]);
+  const [emergencyRateInput,setEmergencyRateInput] = useState('');
+  const [emergencyBankForm,setEmergencyBankForm] = useState({bank_name:'',account_holder_name:'',account_number:'',ifsc_code:'',upi_id:''});
+  const [emergencyInr,setEmergencyInr] = useState('');
+  const [emergencyAccountId,setEmergencyAccountId] = useState('');
+  const [emergencyPaymentRefs,setEmergencyPaymentRefs] = useState({});
   const [transfers,setTransfers] = useState([]);
   const [walletHistory,setWalletHistory] = useState([]);
   const [fundRequests,setFundRequests] = useState([]);
@@ -187,6 +195,13 @@ export default function App() {
       ]);
       const error = [p,w,k,b,t,wh,f,r,n,tr].find(x=>x.error);
       if (error) setMessage(error.error.message);
+      const [emSettings,emAccounts,emOrders]=await Promise.all([
+        supabase.from('emergency_aed_settings').select('*').eq('id',1).maybeSingle(),
+        supabase.from('emergency_aed_collection_accounts').select('*').eq('is_active',true).order('display_order'),
+        supabase.from('emergency_aed_orders').select('*').eq('user_id',uid).order('created_at',{ascending:false}).limit(50)
+      ]);
+      setEmergencySettings(emSettings.data||null);setEmergencyRateInput(emSettings.data?.price_inr_per_aed?String(emSettings.data.price_inr_per_aed):'');
+      setEmergencyAccounts(emAccounts.data||[]);setEmergencyOrders(emOrders.data||[]);
       const institutionResult=await supabase.from('payout_institutions').select('id,country,institution_type,name').eq('is_active',true).order('name');
       if(!institutionResult.error)setPayoutInstitutions(institutionResult.data||[]);
       setProfile(p.data || null); setWallet(w.data || null); setKyc(k.data || null);
@@ -462,6 +477,32 @@ export default function App() {
     finally { setBusyAction(false); }
   };
 
+  const createEmergencyOrder=async()=>{
+    if(kyc?.status!=='approved'||!['india','indian'].includes(String(kyc?.nationality||'').trim().toLowerCase())){Alert.alert('Not eligible','This service is available only to Indian-nationality customers with approved KYC.');return;}
+    const amount=Number(emergencyInr);if(!amount||!emergencyAccountId){Alert.alert('Missing details','Enter an INR amount and select a receiving account.');return;}
+    setBusyAction(true);
+    const {data,error}=await supabase.rpc('customer_create_emergency_aed_order',{p_inr_amount:amount,p_collection_account_id:emergencyAccountId});
+    if(error)Alert.alert('Order failed',error.message);else{Alert.alert('Order created',`Reference: ${data.reference}\nINR ${Number(data.inr_amount).toLocaleString()} = AED ${Number(data.aed_amount).toFixed(2)}\nPay the selected bank account and submit your payment reference.`);setEmergencyInr('');await loadData();}
+    setBusyAction(false);
+  };
+  const submitEmergencyPayment=async order=>{
+    const reference=(emergencyPaymentRefs[order.id]||'').trim();if(!reference){Alert.alert('Payment reference required','Enter your INR bank transfer or UPI reference.');return;}
+    const {error}=await supabase.rpc('customer_submit_emergency_aed_payment',{p_order_id:order.id,p_payment_reference:reference});
+    if(error)Alert.alert('Could not submit payment',error.message);else{Alert.alert('Submitted','Your INR payment reference is waiting for admin verification.');await loadData();}
+  };
+  const saveEmergencyRate=async()=>{
+    const rate=Number(emergencyRateInput);if(!rate||rate<=0){Alert.alert('Invalid price','Enter INR per AED.');return;}
+    const {error}=await supabase.from('emergency_aed_settings').upsert({id:1,price_inr_per_aed:rate,is_enabled:true,updated_by:session.user.id,updated_at:new Date().toISOString()},{onConflict:'id'});
+    if(error)Alert.alert('Price update failed',error.message);else{Alert.alert('Saved','Emergency AED price updated.');await loadData();}
+  };
+  const addEmergencyBank=async()=>{
+    const {error}=await supabase.from('emergency_aed_collection_accounts').insert({...emergencyBankForm,created_by:session.user.id});
+    if(error)Alert.alert('Bank account not added',error.message);else{setEmergencyBankForm({bank_name:'',account_holder_name:'',account_number:'',ifsc_code:'',upi_id:''});await loadData();}
+  };
+  const updateEmergencyOrder=async(order,status)=>{
+    const {error}=await supabase.from('emergency_aed_orders').update({status,reviewed_by:session.user.id,delivered_by:status==='delivered'?session.user.id:null,delivered_at:status==='delivered'?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq('id',order.id);
+    if(error)Alert.alert('Order update failed',error.message);else await loadData();
+  };
   const addBeneficiary = async () => {
     if (!beneName.trim() || !beneAccount.trim()) { Alert.alert('Missing details','Enter beneficiary name and account or wallet number.'); return; }
     if (busyAction) return;
@@ -534,11 +575,23 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers','Compliance Review','Notifications'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
+  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers','Compliance Review','Emergency AED','Notifications'] : ['Home','Send','Wallet','Activity','Emergency AED','Notifications','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View><Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Log out" style={{paddingVertical:10,paddingHorizontal:12,borderWidth:1,borderColor:GOLD,borderRadius:10}}><Text style={{color:GOLD,fontWeight:'800',fontSize:12}}>Log out</Text></Pressable></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={()=>{setRefreshing(true);loadData();}} tintColor={GOLD}/>}>
+      {tab==='Emergency AED' && <>
+        <Heading eyebrow="SPECIAL UAE EMERGENCY SERVICE" title="Emergency AED buy orders" subtitle="Admin-fixed INR price. AED is released after INR payment verification."/>
+        {isAdmin?<>
+          <Card><Text style={styles.cardTitle}>Set fixed AED selling price</Text><Field label="INR price for 1 AED" value={emergencyRateInput} onChangeText={setEmergencyRateInput} keyboardType="decimal-pad"/><Button title="Save price and enable service" onPress={saveEmergencyRate}/><Text style={styles.detailHint}>Current status: {emergencySettings?.is_enabled?'Enabled':'Disabled'}</Text></Card>
+          <Card><Text style={styles.cardTitle}>Add INR receiving bank account</Text>{[['bank_name','Bank name'],['account_holder_name','Account holder name'],['account_number','Account number'],['ifsc_code','IFSC code'],['upi_id','UPI ID (optional)']].map(([k,label])=><Field key={k} label={label} value={emergencyBankForm[k]} onChangeText={v=>setEmergencyBankForm(old=>({...old,[k]:v}))}/>)}<Button title="Add bank account" onPress={addEmergencyBank}/></Card>
+          <Heading eyebrow="OPERATIONS" title="Emergency AED orders"/>
+          {emergencyOrders.map(o=><Card key={o.id}><Text style={styles.detailTitle}>{o.reference}</Text><Text style={styles.detailHint}>INR {Number(o.inr_amount).toLocaleString()} ÷ {o.price_inr_per_aed} = AED {Number(o.aed_amount).toFixed(2)} · {o.status}</Text><Text style={styles.detailHint}>Payment reference: {o.payment_reference||'Not submitted'}</Text>{o.status==='payment_submitted'&&<><Button title="Mark under review" secondary onPress={()=>updateEmergencyOrder(o,'under_review')}/><Button title="Payment verified · AED ready" onPress={()=>updateEmergencyOrder(o,'aed_ready')}/></>}{o.status==='aed_ready'&&<Button title="Confirm AED delivered" onPress={()=>updateEmergencyOrder(o,'delivered')}/>}</Card>)}
+        </>:kyc?.status==='approved'&&['india','indian'].includes(String(kyc?.nationality||'').trim().toLowerCase())?<>
+          <Card><Text style={styles.cardTitle}>Buy AED with INR</Text><Text style={styles.body}>1 AED = ₹{Number(emergencySettings?.price_inr_per_aed||0).toLocaleString('en-IN',{maximumFractionDigits:4})}</Text><Field label="INR amount to pay" value={emergencyInr} onChangeText={setEmergencyInr} keyboardType="decimal-pad"/><Text style={styles.detailHint}>Estimated AED: {Number(emergencyInr)>0&&Number(emergencySettings?.price_inr_per_aed)>0?(Number(emergencyInr)/Number(emergencySettings.price_inr_per_aed)).toFixed(2):'—'}</Text><Text style={styles.label}>CHOOSE RECEIVING ACCOUNT</Text>{emergencyAccounts.map(a=><Pressable key={a.id} onPress={()=>setEmergencyAccountId(a.id)} style={[styles.countryPill,emergencyAccountId===a.id&&styles.countryPillActive]}><Text>{a.bank_name} · {a.account_number}</Text></Pressable>)}{emergencyAccounts.filter(a=>a.id===emergencyAccountId).map(a=><View key={a.id} style={styles.paymentDetails}><DetailLine label="Account holder" value={a.account_holder_name}/><DetailLine label="Account number" value={a.account_number}/><DetailLine label="IFSC" value={a.ifsc_code||'—'}/><DetailLine label="UPI ID" value={a.upi_id||'—'}/></View>)}<Button title="Create AED buy order" onPress={createEmergencyOrder} disabled={!emergencySettings?.is_enabled||!emergencyAccounts.length||busyAction}/></Card>
+          {emergencyOrders.map(o=><Card key={o.id}><Text style={styles.detailTitle}>{o.reference}</Text><Text style={styles.detailHint}>INR {Number(o.inr_amount).toLocaleString()} at {o.price_inr_per_aed} = AED {Number(o.aed_amount).toFixed(2)} · {o.status}</Text>{o.status==='awaiting_payment'&&<><Field label="UPI / bank payment reference" value={emergencyPaymentRefs[o.id]||''} onChangeText={v=>setEmergencyPaymentRefs(old=>({...old,[o.id]:v}))}/><Button title="I have paid INR" onPress={()=>submitEmergencyPayment(o)}/></>}</Card>)}
+        </>:<Card><Text style={styles.body}>This service is available only to customers with Indian nationality and approved KYC.</Text></Card>}
+      </>}
       {tab==='Notifications' && <>
         <Heading eyebrow="ACCOUNT UPDATES" title="Notifications" subtitle="Updates on your KYC, deposits and transfer progress."/>
         <Card><Text style={styles.detailTitle}>Phone notifications: {notificationPermission.toUpperCase()}</Text><Text style={styles.detailHint}>Allow notifications to receive transfer updates even when Dubai Exchange is closed.</Text>{notificationPermission!=='granted'?<Button title="Open notification settings" secondary onPress={()=>Linking.openSettings()}/>:<Text style={{color:'#167447',fontWeight:'800',marginTop:8}}>Push alerts are enabled on this device.</Text>}</Card>
