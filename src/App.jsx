@@ -140,19 +140,33 @@ function App() {
   };
   const openTransfer = async () => {
     if (!supabase) { setAuthMessage('Sign-in is temporarily unavailable. Please try again.'); setModal('login'); return; }
-    const { data, error } = await supabase.auth.getSession();
-    if (error) { setAuthMessage(error.message || 'Unable to verify your sign-in. Please try again.'); setModal('login'); return; }
-    const user = data.session?.user || null;
-    setCurrentUser(user);
-    if (!user) { setAuthMessage(''); setModal('login'); return; }
-    const access = await loadCustomerData(user);
-    if (access?.isAdmin) return;
-    setModal('');
-    setPage('account');
-    window.setTimeout(() => {
-      const target = access?.kycStatus === 'approved' ? 'customer-transfers' : 'customer-kyc';
-      document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 150);
+    setBusy(true);
+    setFormMessage('');
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      const user = data.session?.user || null;
+      setCurrentUser(user);
+      if (!user) { setAuthMessage(''); setModal('login'); return; }
+      // Render the account workspace immediately. A slow or unavailable
+      // profile query must never leave the transfer action on a blank screen.
+      setModal('');
+      setPage('account');
+      setFormMessage('Your account is loading…');
+      const access = await loadCustomerData(user);
+      if (access?.isAdmin) return;
+      setFormMessage('');
+      window.setTimeout(() => {
+        const target = access?.kycStatus === 'approved' ? 'customer-transfers' : 'customer-kyc';
+        document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 250);
+    } catch (error) {
+      setModal('');
+      setPage('account');
+      setFormMessage('We could not load your transfer workspace. Please refresh and try again. ' + (error.message || ''));
+    } finally {
+      setBusy(false);
+    }
   };
   const loadAdminData = async () => {
     if (!supabase || !isAdmin) return;
