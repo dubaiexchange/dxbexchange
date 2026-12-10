@@ -377,16 +377,16 @@ export default function App() {
 
   const amountNum = Math.min(Number(sendAmount) || 0, maxSendAmount);
   const walletBalance = Number(wallet?.balance || 0);
-  const maxSendAmount = Math.min(5000, Math.max(0, walletBalance >= 800 ? walletBalance : walletBalance - 10));
+  const maxSendAmount = Math.min(5000, Math.max(0, walletBalance >= 1000 ? walletBalance : walletBalance - 10));
   const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
   const rate = rates.find(r=>r.to_currency===currencyCode);
-  const fee = amountNum >= 490 && amountNum < 800 ? 10 : 0;
-  const promoRate = Number(rate?.rate || 0) + (amountNum >= 800 && (currencyCode==='INR' || currencyCode==='PKR') ? 1 : 0);
+  const fee = amountNum >= 490 && amountNum < 1000 ? 10 : 0;
+  const promoRate = Number(rate?.rate || 0) + (amountNum >= 1000 && (currencyCode==='INR' || currencyCode==='PKR') ? 1 : 0);
   const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
 
   const submitTransfer = async () => {
     const effectiveSendAmount = Math.min(amountNum, maxSendAmount);
-    const effectiveFee = effectiveSendAmount < 800 ? 10 : 0;
+    const effectiveFee = effectiveSendAmount < 1000 ? 10 : 0;
     if (walletBalance < 500 || effectiveSendAmount < 490 || effectiveSendAmount + effectiveFee < 500) { Alert.alert('Insufficient wallet balance','A transfer requires at least AED 500 total wallet balance, including the AED 10 fee. With AED 500, AED 490 is sent; with AED 510, AED 500 is sent.'); return; }
     if (effectiveSendAmount !== amountNum) setSendAmount(effectiveSendAmount.toFixed(2));
     if (!selectedBeneficiary) { Alert.alert('Choose beneficiary','Select a saved beneficiary first.'); return; }
@@ -501,13 +501,13 @@ export default function App() {
         <Button title="View all activity" secondary onPress={()=>setTab('Activity')}/>
       </>}
       {tab==='Send' && <>
-        <Card style={{backgroundColor:'#F7F1E5'}}><Text style={{color:'#916D31',fontWeight:'900'}}>SPECIAL TRANSFER OFFER</Text><Text style={{color:'#26352E',fontSize:13,marginTop:5}}>Get +₹1 per AED for India or +PKR 1 per AED for Pakistan on every transfer of AED 800–5,000.</Text></Card><Heading eyebrow="NEW REMITTANCE" title="Send money" subtitle="Choose a destination and a saved beneficiary."/>
+        <Card style={{backgroundColor:'#F7F1E5'}}><Text style={{color:'#916D31',fontWeight:'900'}}>SPECIAL TRANSFER OFFER</Text><Text style={{color:'#26352E',fontSize:13,marginTop:5}}>Get +₹1 per AED for India or +PKR 1 per AED for Pakistan on every transfer of AED 1,000–5,000.</Text></Card><Heading eyebrow="NEW REMITTANCE" title="Send money" subtitle="Choose a destination and a saved beneficiary."/>
         {kyc?.status!=='approved' ? <Card><Text style={styles.cardTitle}>Identity verification required</Text><Text style={styles.body}>Complete KYC and wait for approval before creating a transfer.</Text><Button title="Complete KYC" onPress={()=>setTab('Profile')}/></Card> : <>
           <Card><Text style={styles.label}>DESTINATION COUNTRY</Text><View style={styles.countryGrid}>{CURRENCIES.map(c=><Pressable key={c.code} onPress={()=>{setSelectedCountry(c.country);setSelectedBeneficiary('');}} style={[styles.countryPill,selectedCountry===c.country && styles.countryPillActive]}><Text>{c.flag} {c.country}</Text></Pressable>)}</View>
           <Text style={styles.label}>BENEFICIARY</Text>{beneficiaries.filter(b=>b.country===selectedCountry).map(b=><Pressable key={b.id} onPress={()=>setSelectedBeneficiary(b.id)} style={[styles.beneficiary,selectedBeneficiary===b.id && styles.beneficiaryActive]}><Text style={styles.beneName}>{b.full_name}</Text><Text style={styles.beneMeta}>{b.bank_name || b.account_or_wallet}</Text></Pressable>)}
           {!beneficiaries.some(b=>b.country===selectedCountry) ? <Text style={styles.body}>No saved beneficiary for {selectedCountry}. Add one in your Profile.</Text> : null}
           <Field label="YOU SEND (AED · up to 5,000)" value={sendAmount} onChangeText={v=>{const n=Number(v);setSendAmount(Number.isFinite(n)&&n>maxSendAmount?String(maxSendAmount):v);}} keyboardType="decimal-pad"/>
-          <Text style={styles.detailHint}>Available wallet: AED {walletBalance.toFixed(2)} · Maximum send amount: AED {maxSendAmount.toFixed(2)} (fee applies only below AED 800). Minimum total wallet transaction: AED 500.</Text>
+          <Text style={styles.detailHint}>Available wallet: AED {walletBalance.toFixed(2)} · Maximum send amount: AED {maxSendAmount.toFixed(2)} (fee applies only below AED 1,000). Minimum total wallet transaction: AED 500.</Text>
           <View style={styles.summary}><Text style={styles.summaryLine}>Exchange rate <Text style={styles.summaryBold}>{rate ? '1 AED = '+Number(rate.rate).toLocaleString()+' '+rate.to_currency : 'Unavailable'}</Text></Text><Text style={styles.summaryLine}>Transfer fee incl. VAT <Text style={styles.summaryBold}>AED {fee.toFixed(2)}</Text></Text><Text style={styles.summaryLine}>Recipient gets <Text style={styles.summaryBold}>{receive.toLocaleString('en-AE',{maximumFractionDigits:2})} {rate?.to_currency || ''}</Text></Text><View style={styles.summaryDivider}/><Text style={styles.summaryTotal}>Total wallet deduction: AED {(amountNum+fee).toFixed(2)}</Text></View>
           <Button title="Use maximum available amount" secondary onPress={()=>setSendAmount(maxSendAmount.toFixed(2))} disabled={walletBalance<500 || maxSendAmount<490}/>
           <Button title="Submit transfer for admin review" onPress={submitTransfer} disabled={walletBalance<500 || maxSendAmount<490}/>
