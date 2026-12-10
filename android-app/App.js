@@ -517,7 +517,7 @@ export default function App() {
     <Text style={styles.authFoot}>Your security matters. Never share your password or one-time verification code.</Text>
   </KeyboardAvoidingView></SafeAreaView>;
 
-  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers','Compliance Review'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
+  const tabs = isAdmin ? ['Approve KYC','Verify Deposits','Review Transfers','Compliance Review','Notifications'] : ['Home','Send','Wallet','Activity','Notifications','Profile'];
   return <SafeAreaView style={styles.safe}><ExpoStatusBar style="light"/>
     <View style={styles.topHeader}><View><Text style={styles.headerEyebrow}>DUBAI EXCHANGE</Text><Text style={styles.headerTitle}>{tab}</Text></View><View style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={styles.headerAvatar}><Text style={{color:GOLD,fontWeight:'900'}}>{(profile?.full_name || session.user.email || 'D').slice(0,1).toUpperCase()}</Text></View><Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Log out" style={{paddingVertical:10,paddingHorizontal:12,borderWidth:1,borderColor:GOLD,borderRadius:10}}><Text style={{color:GOLD,fontWeight:'800',fontSize:12}}>Log out</Text></Pressable></View></View>
     {message ? <Pressable onPress={()=>setMessage('')} style={styles.message}><Text style={styles.messageText}>{message}</Text></Pressable> : null}
@@ -628,7 +628,7 @@ export default function App() {
         <Button title="View all activity" secondary onPress={()=>setTab('Activity')}/>
       </>}
       {tab==='Send' && <>
-        <Card style={{backgroundColor:'#F7F1E5'}}><Text style={{color:'#916D31',fontWeight:'900'}}>SPECIAL TRANSFER OFFER</Text><Text style={{color:'#26352E',fontSize:13,marginTop:5}}>Get +₹1 per AED for India or +PKR 1 per AED for Pakistan on every transfer of AED 1,000–5,000.</Text></Card><Heading eyebrow="NEW REMITTANCE" title="Send money" subtitle="Choose a destination and a saved beneficiary."/>
+        <Card style={{backgroundColor:'#F7F1E5'}}><Text style={{color:'#916D31',fontWeight:'900'}}>SPECIAL TRANSFER OFFER</Text><Text style={{color:'#26352E',fontSize:13,marginTop:5}}>Get +₹1 per AED for India or +PKR 1 per AED for Pakistan on every transfer of AED 800–5,000.</Text></Card><Heading eyebrow="NEW REMITTANCE" title="Send money" subtitle="Choose a destination and a saved beneficiary."/>
         {kyc?.status!=='approved' ? <Card><Text style={styles.cardTitle}>Identity verification required</Text><Text style={styles.body}>Complete KYC and wait for approval before creating a transfer.</Text><Button title="Complete KYC" onPress={()=>setTab('Profile')}/></Card> : <>
           <Card><Text style={styles.label}>DESTINATION COUNTRY</Text><View style={styles.countryGrid}>{CURRENCIES.map(c=><Pressable key={c.code} onPress={()=>{setSelectedCountry(c.country);setSelectedBeneficiary('');}} style={[styles.countryPill,selectedCountry===c.country && styles.countryPillActive]}><Text>{c.flag} {c.country}</Text></Pressable>)}</View>
           <Text style={styles.label}>BENEFICIARY</Text>{beneficiaries.filter(b=>b.country===selectedCountry).map(b=><Pressable key={b.id} onPress={()=>setSelectedBeneficiary(b.id)} style={[styles.beneficiary,selectedBeneficiary===b.id && styles.beneficiaryActive]}><Text style={styles.beneName}>{b.full_name}</Text><Text style={styles.beneMeta}>{b.bank_name || b.account_or_wallet}</Text></Pressable>)}
