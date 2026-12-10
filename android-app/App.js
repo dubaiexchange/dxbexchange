@@ -809,7 +809,7 @@ export default function App() {
           <DetailLine label="Payment method" value={selectedTransfer.payment_method||'—'}/>
           <DetailLine label="Last updated" value={selectedTransfer.updated_at?new Date(selectedTransfer.updated_at).toLocaleString():'—'}/>
           <DetailLine label="Admin notes" value={selectedTransfer.admin_notes||selectedTransfer.review_notes||'No update provided'}/>
-          <Text style={styles.detailHint}>Status and payout reference are refreshed when operations records a decision or settlement.</Text>
+          <Text style={styles.detailHint}>The expected processing time is up to 4 hours after successful verification. Actual completion depends on receiving-country payout-partner processing. Status and payout reference are refreshed when operations records a decision or settlement.</Text>
           <Button title="Close details" secondary onPress={()=>setSelectedTransfer(null)}/>
         </ScrollView>}
       </View></View>
