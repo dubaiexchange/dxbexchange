@@ -100,6 +100,13 @@ function Card({ children, style }) { return <View style={[styles.card,style]}>{c
 function Heading({ eyebrow, title, subtitle }) { return <View style={{marginBottom:18}}>{eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}<Text style={styles.heading}>{title}</Text>{subtitle ? <Text style={styles.subheading}>{subtitle}</Text> : null}</View>; }
 function Money({ value }) { return <Text style={styles.money}>AED {Number(value || 0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2})}</Text>; }
 
+function parseTransferAmount(value) {
+  const normalized = String(value ?? '').replace(/,/g, '').trim();
+  if (!normalized || !/^\d+(\.\d{0,2})?$/.test(normalized)) return NaN;
+  const amount = Number(normalized);
+  return Number.isFinite(amount) ? amount : NaN;
+}
+
 export default function App() {
   const [session,setSession] = useState(null);
   const [appReady,setAppReady] = useState(false);
@@ -542,7 +549,8 @@ export default function App() {
 
   const walletBalance = Number(wallet?.balance || 0);
   const maxSendAmount = Math.min(5000, walletBalance >= 800 ? walletBalance : Math.max(0, walletBalance - 10));
-  const amountNum = Number(sendAmount) || 0;
+  const parsedSendAmount = parseTransferAmount(sendAmount);
+  const amountNum = Number.isFinite(parsedSendAmount) ? parsedSendAmount : 0;
   const currencyCode = CURRENCIES.find(c=>c.country===selectedCountry)?.code;
   const rate = rates.find(r=>r.to_currency===currencyCode);
   const fee = amountNum >= 200 && amountNum < 800 ? 10 : 0;
@@ -550,7 +558,7 @@ export default function App() {
   const receive = amountNum > 0 && promoRate > 0 ? amountNum * promoRate : 0;
 
   const submitTransfer = async () => {
-    const requestedSendAmount = Number(sendAmount);
+    const requestedSendAmount = parseTransferAmount(sendAmount);
     if (!Number.isFinite(requestedSendAmount) || requestedSendAmount < 200 || requestedSendAmount > 5000) {
       Alert.alert('Invalid transfer amount','Enter an amount between AED 200 and AED 5,000.');
       return;
@@ -736,7 +744,7 @@ export default function App() {
           <Card><Text style={styles.label}>DESTINATION COUNTRY</Text><View style={styles.countryGrid}>{CURRENCIES.map(c=><Pressable key={c.code} onPress={()=>{setSelectedCountry(c.country);setSelectedBeneficiary('');}} style={[styles.countryPill,selectedCountry===c.country && styles.countryPillActive]}><Text>{c.flag} {c.country}</Text></Pressable>)}</View>
           <Text style={styles.label}>BENEFICIARY</Text>{beneficiaries.filter(b=>b.country===selectedCountry).map(b=><Pressable key={b.id} onPress={()=>setSelectedBeneficiary(b.id)} style={[styles.beneficiary,selectedBeneficiary===b.id && styles.beneficiaryActive]}><Text style={styles.beneName}>{b.full_name}</Text><Text style={styles.beneMeta}>{b.bank_name || b.account_or_wallet}</Text></Pressable>)}
           {!beneficiaries.some(b=>b.country===selectedCountry) ? <Text style={styles.body}>No saved beneficiary for {selectedCountry}. Add one in your Profile.</Text> : null}
-          <Field label="YOU SEND (AED · 200–5,000)" value={sendAmount} onChangeText={setSendAmount} keyboardType="decimal-pad"/>
+          <Field label="YOU SEND (AED · 200–5,000)" value={sendAmount} onChangeText={value=>setSendAmount(value.replace(/[^0-9.]/g,'').replace(/(\..*)\./g,'$1').slice(0,12))} keyboardType="decimal-pad"/>
           <Text style={styles.detailHint}>Available wallet: AED {walletBalance.toFixed(2)} · Maximum send amount: AED {maxSendAmount.toFixed(2)}. Send AED 200–5,000; AED 10 fee on AED 200–799, no fee on AED 800–5,000.</Text>
           <View style={styles.summary}><Text style={styles.summaryLine}>Exchange rate <Text style={styles.summaryBold}>{rate ? '1 AED = '+Number(rate.rate).toLocaleString()+' '+rate.to_currency : 'Unavailable'}</Text></Text><Text style={styles.summaryLine}>Transfer fee incl. VAT <Text style={styles.summaryBold}>AED {fee.toFixed(2)}</Text></Text><Text style={styles.summaryLine}>Recipient gets <Text style={styles.summaryBold}>{receive.toLocaleString('en-AE',{maximumFractionDigits:2})} {rate?.to_currency || ''}</Text></Text><View style={styles.summaryDivider}/><Text style={styles.summaryTotal}>Total wallet deduction: AED {(amountNum+fee).toFixed(2)}</Text></View>
           <Button title="Use maximum available amount" secondary onPress={()=>setSendAmount(maxSendAmount.toFixed(2))} disabled={maxSendAmount<200}/>
