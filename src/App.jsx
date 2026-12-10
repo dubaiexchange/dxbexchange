@@ -121,7 +121,10 @@ function App() {
       supabase.from('fund_requests').select('*').eq('user_id', user.id).order('created_at', { ascending:false }),
       supabase.from('app_notifications').select('*').eq('recipient_user_id',user.id).order('created_at',{ascending:false}).limit(50),
       supabase.from('support_complaints').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30),
-      supabase.from('transfer_service_requests').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30)
+      supabase.from('transfer_service_requests').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30),
+      supabase.from('emergency_aed_settings').select('*').eq('id',1).maybeSingle(),
+      supabase.from('emergency_aed_collection_accounts').select('*').eq('is_active',true).order('display_order').order('created_at',{ascending:false}),
+      supabase.from('emergency_aed_orders').select('*').eq('user_id',user.id).order('created_at',{ascending:false}).limit(30)
     ]);
     if (kyc.error || bene.error || funds.error || notices.error || complaints.error || serviceRequests.error) setFormMessage(kyc.error?.message || bene.error?.message || funds.error?.message || notices.error?.message || complaints.error?.message || serviceRequests.error?.message);
     setKycRecord(kyc.data || null);
