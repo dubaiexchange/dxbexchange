@@ -80,14 +80,28 @@ function App() {
   const loadCustomerData = async (user) => {
     if (!supabase || !user) return;
 
-    // Resolve administrator membership first. Do not let customer KYC,
-    // beneficiary, funding, or wallet queries delay administrator routing.
-    const admin = await supabase.rpc('is_current_user_admin');
+    // Resolve the signed-in user's admin membership directly before rendering
+    // any customer workspace. The admin_users table has an own-membership RLS
+    // policy, so this check is scoped to the authenticated user.
+    const membership = await supabase
+      .from('admin_users')
+      .select('user_id')
+      .eq('user_id', user.id)
+      .maybeSingle();
 
-    if (admin.error) {
-      setIsAdmin(false);
-      setFormMessage('Administrator access check failed: ' + admin.error.message);
-    } else if (admin.data === true) {
+    if (membership.error) {
+      const fallback = await supabase.rpc('is_current_user_admin');
+      if (fallback.error) {
+        setFormMessage('Administrator access check failed: ' + fallback.error.message);
+        setIsAdmin(false);
+      } else if (fallback.data === true) {
+        setIsAdmin(true);
+        setPage('admin');
+        return;
+      } else {
+        setIsAdmin(false);
+      }
+    } else if (membership.data?.user_id === user.id) {
       setIsAdmin(true);
       setPage('admin');
       return;
@@ -138,14 +152,12 @@ function App() {
     supabase.auth.getSession().then(({ data }) => {
       if (data.session?.user) {
         setCurrentUser(data.session.user);
-        setPage('account');
         loadCustomerData(data.session.user);
       }
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (session?.user) {
         setCurrentUser(session.user);
-        setPage('account');
         setModal('');
         // Run Supabase data queries after the auth callback releases its lock.
         window.setTimeout(() => { void loadCustomerData(session.user); }, 0);
@@ -165,7 +177,6 @@ function App() {
         if (error) throw error;
         if (data.session?.user) {
           setCurrentUser(data.session.user);
-          setPage('account');
           setModal('');
           await loadCustomerData(data.session.user);
         } else {
@@ -175,7 +186,6 @@ function App() {
         const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: loginPassword });
         if (error) throw error;
         setCurrentUser(data.user);
-        setPage('account');
         setModal('');
         await loadCustomerData(data.user);
       }
