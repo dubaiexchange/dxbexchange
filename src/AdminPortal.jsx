@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './lib/supabase';
-import {RefreshCw,Search,LogOut,ArrowLeft,CheckCircle2,AlertTriangle,ClipboardList,Wallet,Users,ShieldCheck,FileText,Copy} from 'lucide-react';
+import {RefreshCw,Search,LogOut,ArrowLeft,CheckCircle2,AlertTriangle,ClipboardList,Wallet,Users,ShieldCheck,FileText,Copy,TrendingUp} from 'lucide-react';
+
+const payoutCurrencies=[['India','INR'],['Pakistan','PKR'],['Philippines','PHP'],['Bangladesh','BDT'],['Nepal','NPR'],['Sri Lanka','LKR']];
 import './admin.css';
 
 const money=v=>'AED '+Number(v||0).toLocaleString('en-AE',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -11,11 +13,19 @@ export default function AdminPortal({user,onBack,onSignOut}){
  const [review,setReview]=useState({identity_verified:false,beneficiary_details_verified:false,source_of_funds_verified:false,transfer_purpose_verified:false,sanctions_result:'not_checked',pep_result:'not_checked',adverse_media_result:'not_checked',risk_rating:'unassessed',decision:'pending',review_notes:''});
  const [payout,setPayout]=useState({payout_channel:'bank_transfer',payout_reference:'',evidence_note:''});
  const [kyc,setKyc]=useState({});
+ const [fxRates,setFxRates]=useState([]),[fxCurrency,setFxCurrency]=useState('INR'),[fxValue,setFxValue]=useState(''),[fxBusy,setFxBusy]=useState(false);
+ const [activeSection,setActiveSection]=useState('transfers'),[kycRows,setKycRows]=useState([]),[kycNotes,setKycNotes]=useState({});
  const load=async()=>{
   if(!supabase)return;
   setBusy(true);setMessage('');
   // Load wallet deposits independently so a transfer-queue error cannot hide customer deposits.
-  const fr=await supabase.from('fund_requests').select('*').order('created_at',{ascending:false});
+  const [fr,fx,kr]=await Promise.all([
+   supabase.from('fund_requests').select('*').order('created_at',{ascending:false}),
+   supabase.from('fx_rates').select('*').eq('from_currency','AED').order('to_currency'),
+   supabase.from('kyc_submissions').select('*').order('submitted_at',{ascending:false})
+  ]);
+  if(kr.error){setKycRows([]);setMessage('KYC submissions could not be loaded: '+kr.error.message);}else setKycRows(kr.data||[]);
+  if(fx.error){setFxRates([]);setMessage('FX rates could not be loaded: '+fx.error.message);}else setFxRates(fx.data||[]);
   if(fr.error){setFundRequests([]);setMessage('Deposits could not be loaded: '+fr.error.message);}
   else {setFundRequests(fr.data||[]);}
   // Customer profile rows are private to their owners under current RLS; deposit visibility must not depend on this lookup.
@@ -42,6 +52,27 @@ export default function AdminPortal({user,onBack,onSignOut}){
   setBusy(false);
  };
  useEffect(()=>{load();},[]);
+ const updateKycDecision=async(row,status)=>{
+  const notes=(kycNotes[row.id]??row.review_notes??'').trim();
+  if(status==='rejected'&&notes.length<10){setMessage('Add at least 10 characters explaining the KYC rejection.');return;}
+  if(!window.confirm('Save KYC status as '+status.replaceAll('_',' ')+' for '+row.full_name+'?'))return;
+  setBusy(true);setMessage('');
+  const {error}=await supabase.from('kyc_submissions').update({status,review_notes:notes,reviewed_at:new Date().toISOString()}).eq('id',row.id);
+  if(error){setMessage('KYC update failed: '+error.message);setBusy(false);return;}
+  setMessage('KYC status updated to '+status.replaceAll('_',' ')+'.');await load();setBusy(false);
+ };
+ const saveFxRate=async()=>{
+  const rate=Number(fxValue);
+  if(!Number.isFinite(rate)||rate<=0){setMessage('Enter a valid rate greater than zero.');return;}
+  if(!window.confirm('Save the approved payout rate 1 AED = '+rate+' '+fxCurrency+'? This rate will be used for new customer transfer quotes.'))return;
+  setFxBusy(true);setMessage('');
+  const {error}=await supabase.rpc('admin_upsert_fx_rate',{p_to_currency:fxCurrency,p_rate:rate});
+  if(error){setMessage('FX rate was not saved: '+error.message);setFxBusy(false);return;}
+  setMessage('Payout rate saved: 1 AED = '+rate+' '+fxCurrency+'.');setFxValue('');
+  const {data, error:reloadError}=await supabase.from('fx_rates').select('*').eq('from_currency','AED').order('to_currency');
+  if(reloadError)setMessage('Rate saved, but refresh failed: '+reloadError.message);else setFxRates(data||[]);
+  setFxBusy(false);
+ };
  const choose=row=>{
   setSelected(row);
   const r=reviews[row.id];
@@ -114,11 +145,17 @@ export default function AdminPortal({user,onBack,onSignOut}){
  }),[rows,search,filter,profiles,beneficiaries]);
  const counts={open:rows.filter(r=>!['paid','rejected','cancelled','refunded'].includes(r.status)).length,processing:rows.filter(r=>r.status==='processing').length,paid:rows.filter(r=>r.status==='paid').length,rejected:rows.filter(r=>r.status==='rejected').length};
  return <div className="dx-admin">
-  <aside className="dx-side"><div className="dx-logo"><span>DX</span><b>DUBAI EXCHANGE<small>OPERATIONS PORTAL</small></b></div><div className="dx-side-caption">WORKSPACE</div><div className="dx-side-item active"><ClipboardList/> Transfers</div><div className="dx-side-foot"><ShieldCheck/> Restricted administrator access</div></aside>
-  <main className="dx-main"><header className="dx-top"><div><div className="dx-crumb">ADMINISTRATION / TRANSFERS</div><h1>Transfer operations</h1></div><div className="dx-top-actions"><span>{user.email}</span><button onClick={load}><RefreshCw size={16}/> Refresh</button><button onClick={onBack}><ArrowLeft size={16}/> Portal</button><button onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></header>
+  <aside className="dx-side"><div className="dx-logo"><span>DX</span><b>DUBAI EXCHANGE<small>OPERATIONS PORTAL</small></b></div><div className="dx-side-caption">WORKSPACE</div>{[{id:"transfers",label:"Transfers",icon:ClipboardList},{id:"deposits",label:"Customer deposits",icon:Wallet},{id:"kyc",label:"KYC verification",icon:ShieldCheck},{id:"rates",label:"FX rates",icon:TrendingUp}].map(item=><button key={item.id} type="button" onClick={()=>{setActiveSection(item.id);setSelected(null);}} className="dx-side-item" style={{width:"100%",border:0,background:activeSection===item.id?"rgba(255,255,255,.13)":"transparent",color:"inherit",display:"flex",alignItems:"center",gap:10,textAlign:"left",cursor:"pointer"}}><item.icon size={18}/>{item.label}</button>)}<div className="dx-side-foot"><ShieldCheck/> Restricted administrator access</div></aside>
+  <main className="dx-main"><header className="dx-top"><div><div className="dx-crumb">ADMINISTRATION / {activeSection.toUpperCase()}</div><h1>{{transfers:"Transfer operations",deposits:"Customer deposits",kyc:"KYC verification",rates:"Payout exchange rates"}[activeSection]}</h1></div><div className="dx-top-actions"><span>{user.email}</span><button onClick={load}><RefreshCw size={16}/> Refresh</button><button onClick={onBack}><ArrowLeft size={16}/> Portal</button><button onClick={onSignOut}><LogOut size={16}/> Sign out</button></div></header>
   <section className="dx-stats"><div><small>Open transfers</small><b>{counts.open}</b></div><div><small>Manual payout processing</small><b>{counts.processing}</b></div><div><small>Paid</small><b>{counts.paid}</b></div><div><small>Rejected</small><b>{counts.rejected}</b></div></section>
   {message&&<div className="dx-message" role="status">{message}</div>}
-  <section className="dx-queue dx-deposit-queue" style={{marginBottom:22}}>
+  {activeSection==='rates'&&<section className="dx-fx-panel">
+   <div className="dx-fx-heading"><div><div className="dx-crumb">ADMIN CONTROL · CUSTOMER QUOTES</div><h2><TrendingUp size={18}/> Payout exchange rates</h2><p>Enter the approved customer payout rate. Only authorised administrators can save rates.</p></div><span>{fxRates.filter(x=>x.is_active).length} active</span></div>
+   <div className="dx-fx-form"><label>Destination currency<select value={fxCurrency} onChange={e=>{setFxCurrency(e.target.value);const row=fxRates.find(x=>x.to_currency===e.target.value);setFxValue(row?.rate??'');}}>{payoutCurrencies.map(([country,code])=><option key={code} value={code}>{country} · {code}</option>)}</select></label><label>Rate (1 AED =)<input type="number" min="0.000001" step="0.000001" value={fxValue} onChange={e=>setFxValue(e.target.value)} placeholder="Enter approved rate"/></label><button disabled={fxBusy||!fxValue||Number(fxValue)<=0} onClick={saveFxRate}>{fxBusy?'Saving…':'Save payout rate'}</button></div>
+   <div className="dx-fx-list">{payoutCurrencies.map(([country,code])=>{const row=fxRates.find(x=>x.to_currency===code&&x.is_active);return <button key={code} className={fxCurrency===code?'active':''} onClick={()=>{setFxCurrency(code);setFxValue(row?.rate??'');}}><span>{country} · {code}</span><b>{row?Number(row.rate).toLocaleString('en-US',{maximumSignificantDigits:10}):'Not set'}</b><small>{row?'Updated '+date(row.updated_at):'No active rate'}</small></button>})}</div>
+   <small className="dx-hint">Use the rate approved by your treasury / payout partner, not an unverified indicative market rate. Changes affect new transfer quotes; existing transfers keep their recorded rate.</small>
+  </section>}
+  {activeSection==='deposits'&&<section className="dx-queue dx-deposit-queue" style={{marginBottom:22}}>
    <div className="dx-queue-head"><div><h2>Customer deposits</h2><p>Pending wallet top-ups submitted from the mobile app.</p></div><span>{fundRequests.filter(x=>['pending','under_review'].includes(x.status)).length} awaiting review</span></div>
    {!fundRequests.length?<div className="dx-empty">No deposit requests found.</div>:fundRequests.map(r=><div key={r.id} className="dx-row" style={{alignItems:'center'}}>
     <div><b>{r.reference_code}</b><small>{fundProfiles[r.user_id]?.full_name||fundProfiles[r.user_id]?.email||r.user_id}</small><small>{String(r.funding_method||'').replaceAll('_',' ')} · {date(r.created_at)}</small><small>Reference: {r.reference_note||'Not supplied'} · Proof: {r.proof_path?'Uploaded':'Not attached'}</small></div>
@@ -130,8 +167,17 @@ export default function AdminPortal({user,onBack,onSignOut}){
     </div>}</div>
    </div>)}
    <small className="dx-hint">Only approve after independently confirming the payment. Approval credits the verified amount once through the protected database function.</small>
-  </section>
-  <section className="dx-layout"><div className="dx-queue"><div className="dx-queue-head"><div><h2>Transfer queue</h2><p>Search by reference, customer or beneficiary.</p></div><span>{visible.length} records</span></div><div className="dx-filters"><div className="dx-search"><Search size={16}/><input placeholder="Search transfers…" value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="open">Open transfers</option><option value="pending">Pending</option><option value="under_review">Under review</option><option value="processing">Processing</option><option value="paid">Paid</option><option value="rejected">Rejected</option></select></div>
+  </section>}
+  {activeSection==='kyc'&&<section className="dx-queue">
+   <div className="dx-queue-head"><div><h2>KYC submissions</h2><p>Review customer identity submissions and record a decision.</p></div><span>{kycRows.filter(x=>["pending","under_review"].includes(x.status)).length} awaiting review</span></div>
+   {!kycRows.length?<div className="dx-empty">No KYC submissions found.</div>:kycRows.map(row=><article key={row.id} className="dx-row" style={{display:"block",padding:18}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><div><b>{row.full_name||"Unnamed customer"}</b><small>{row.nationality||"Nationality not supplied"} · {row.id_type||"ID type not supplied"} · Submitted {date(row.submitted_at)}</small></div><span className={"dx-status "+row.status}>{statusLabel(row.status)}</span></div>
+    <div className="dx-info-grid" style={{marginTop:12}}><div><small>Date of birth</small><b>{row.date_of_birth||"—"}</b></div><div><small>ID number</small><b>{row.id_number||"—"}</b></div><div><small>Mobile</small><b>{[row.mobile_country_code,row.mobile_number].filter(Boolean).join(" ")||"—"}</b></div><div><small>Emirates ID expiry</small><b>{row.emirates_id_expiry_date||"—"}</b></div><div><small>Employer</small><b>{row.employer_name||"—"}</b></div><div><small>Monthly salary</small><b>{row.monthly_salary?money(row.monthly_salary):"—"}</b></div><div><small>Monthly remittance</small><b>{row.monthly_remittance_amount||"—"}</b></div><div><small>Document path</small><b style={{overflowWrap:"anywhere"}}>{row.document_path||"No document path"}</b></div></div>
+    <label className="dx-full-label" style={{display:"block",marginTop:12}}>Review notes<textarea rows="2" value={kycNotes[row.id]??row.review_notes??""} onChange={e=>setKycNotes(v=>({...v,[row.id]:e.target.value}))} placeholder="Record checks performed or reason for rejection."/></label>
+    <div className="dx-actions" style={{marginTop:10}}><button disabled={busy} onClick={()=>updateKycDecision(row,"under_review")}>Mark under review</button><button disabled={busy} onClick={()=>updateKycDecision(row,"approved")}>Approve KYC</button><button className="danger" disabled={busy} onClick={()=>updateKycDecision(row,"rejected")}>Reject KYC</button></div>
+   </article>)}
+  </section>}
+  {activeSection==='transfers'&&<section className="dx-layout"><div className="dx-queue"><div className="dx-queue-head"><div><h2>Transfer queue</h2><p>Search by reference, customer or beneficiary.</p></div><span>{visible.length} records</span></div><div className="dx-filters"><div className="dx-search"><Search size={16}/><input placeholder="Search transfers…" value={search} onChange={e=>setSearch(e.target.value)}/></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All statuses</option><option value="open">Open transfers</option><option value="pending">Pending</option><option value="under_review">Under review</option><option value="processing">Processing</option><option value="paid">Paid</option><option value="rejected">Rejected</option></select></div>
   {visible.map(r=>{const p=profiles[r.user_id]||{},b=beneficiaries[r.beneficiary_id]||{};return <button key={r.id} className={'dx-row '+(selected?.id===r.id?'selected':'')} onClick={()=>choose(r)}><div><b>{r.reference}</b><small>{p.full_name||p.email||r.user_id}</small><small>Beneficiary: {b.full_name||'Details unavailable'}</small></div><div className="dx-row-right"><b>{money(r.total_debit??(Number(r.send_amount)+Number(r.fee)))}</b><span className={'dx-status '+r.status}>{statusLabel(r.status)}</span></div></button>})}
   {!visible.length&&<div className="dx-empty">No transfers match this filter.</div>}</div>
   <div className="dx-detail">{!selected?<div className="dx-empty dx-empty-large"><ClipboardList size={34}/><h3>Select a transfer</h3><p>Customer, beneficiary, compliance and payout details will appear here.</p></div>:<><div className="dx-detail-head"><div><div className="dx-crumb">TRANSFER REFERENCE</div><h2>{selected.reference}</h2></div><span className={'dx-status '+selected.status}>{statusLabel(selected.status)}</span></div>
@@ -148,7 +194,7 @@ export default function AdminPortal({user,onBack,onSignOut}){
   <div className="dx-section"><h3>Stage 4 · Manual payout processing</h3><p>After a saved cleared review, the administrator makes the payout manually outside this portal.</p><button disabled={busy||!isCleared||selected.status==='processing'||selected.status==='paid'||selected.status==='rejected'} onClick={startPayout}>Start manual payout processing</button>{!isCleared&&<small className="dx-hint">Requires saved verification clearance.</small>}</div>
   <div className="dx-section"><h3>Stage 5 · Settle exact local amount and record UTR</h3><p>Pay the exact local-currency amount shown above to the beneficiary bank account, then enter the actual UTR/reference. Recording a UTR does not itself send the money.</p><div className="dx-form-grid"><label>Payout channel<select value={payout.payout_channel} onChange={e=>setPayout({...payout,payout_channel:e.target.value})}><option value="bank_transfer">Bank transfer</option><option value="cash_payout">Cash payout</option><option value="wallet_payout">Wallet payout</option><option value="other_manual">Other manual</option></select></label><label>UTR / bank reference<input value={payout.payout_reference} onChange={e=>setPayout({...payout,payout_reference:e.target.value})} placeholder="Enter bank UTR / payout reference"/></label></div><label className="dx-full-label">Delivery evidence<textarea rows="3" value={payout.evidence_note} onChange={e=>setPayout({...payout,evidence_note:e.target.value})} placeholder="Record how delivery was verified and proof details (minimum 10 characters)."/></label><button disabled={busy||!isCleared||selected.status!=='processing'||payout.payout_reference.trim().length<4||payout.evidence_note.trim().length<10} onClick={confirmPaid}>Verify delivery & mark paid</button>{payouts[selected.id]&&<div className="dx-note">Payout recorded: {payouts[selected.id].payout_reference} · {payouts[selected.id].payout_channel} · {date(payouts[selected.id].confirmed_at)}</div>}</div>
   <div className="dx-section"><h3>Stage 6 · Customer confirmation</h3><p>Paid status is visible in the customer's transfer history. A separate email/SMS notification integration is not configured in this build.</p></div>
-  </>}</div></section>
+  </>}</div></section>}
   <footer className="dx-footer">Dubai Exchange · Restricted administrator workspace · All actions are recorded against the signed-in administrator.</footer>
   </main></div>
 }

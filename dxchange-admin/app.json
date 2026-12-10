@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Dxchange Admin",
+    "slug": "dxchange-admin",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "dxchangeadmin",
+    "splash": {
+      "backgroundColor": "#0B1426",
+      "resizeMode": "contain"
+    },
+    "android": {
+      "package": "com.dubaiexchange.admin",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1426"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.dubaiexchange.admin",
+      "supportsTablet": true
+    },
+    "plugins": [
+      "expo-secure-store"
+    ],
+    "extra": {},
+    "updates": {
+      "fallbackToCacheTimeout": 0
+    }
+  }
+}
